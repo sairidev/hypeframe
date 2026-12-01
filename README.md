@@ -71,7 +71,7 @@ npx hypeframe-mesin
 
    ```
    HypeFrame mesin 0.1.0 (windows, LAPTOP-RAFI)
-   Buka https://hypeframe.sairipedia.com/sambung?kode=KJ4M-7QXP lalu tekan Sambungkan. Kode: KJ4M-7QXP
+   Buka https://hype-frame.com/sambung?kode=KJ4M-7QXP lalu tekan Sambungkan. Kode: KJ4M-7QXP
    ```
 
 4. Di halaman itu, periksa nama perangkatnya, lalu tekan **Sambungkan**.
@@ -100,7 +100,7 @@ npx hypeframe-mesin keluar
 | `--gpu` | Render memakai GPU perangkat: lebih cepat untuk efek WebGL berat. Tanpa pilihan ini, render memakai SwiftShader seperti server render, supaya hasilnya sama persis. |
 | `--tanpa-browser` | Tidak membuka browser saat menyambungkan. Tautannya tetap dicetak. Berguna untuk server tanpa layar. |
 | `--gateway URL` | Alamat gateway (bawaan `https://api.sairipedia.com`). |
-| `--web URL` | Alamat HypeFrame Web (bawaan `https://hypeframe.sairipedia.com`). Halaman render diambil dari sini, dan hanya alamat ini yang boleh memakai layanan render lokal. |
+| `--web URL` | Alamat HypeFrame Web (bawaan `https://hype-frame.com`). Halaman render diambil dari sini, dan hanya alamat ini yang boleh memakai layanan render lokal. |
 | `keluar` | Menghapus token perangkat dari komputer ini. Untuk memutus dari sisi akun, pakai **Putuskan** di web. |
 
 Variabel lingkungan:

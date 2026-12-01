@@ -26,7 +26,7 @@ const opsi = (nama, bawaan) => {
 const GATEWAY = opsi('gateway', process.env.HYPEFRAME_GATEWAY_URL || 'https://api.sairipedia.com').replace(/\/+$/, '');
 const NAMA = opsi('nama', os.hostname()).slice(0, 40);
 // alamat HypeFrame Web: halaman render diambil dari sini, dan hanya origin ini yang boleh memakai layanan render lokal
-const WEB = opsi('web', process.env.HYPEFRAME_WEB_URL || 'https://hypeframe.sairipedia.com').replace(/\/+$/, '');
+const WEB = opsi('web', process.env.HYPEFRAME_WEB_URL || 'https://hype-frame.com').replace(/\/+$/, '');
 const cetak = (s) => console.log(s);
 
 function bukaBrowser(url) {
