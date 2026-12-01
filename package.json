@@ -1,46 +1,23 @@
 {
-  "name": "hypeframe",
-  "version": "0.1.0",
-  "description": "Mesin di perangkat untuk HypeFrame Web: render video dan agen AI berjalan di komputer kamu sendiri, tampilannya di web.",
-  "keywords": [
-    "hypeframe",
-    "video",
-    "render",
-    "motion-graphics",
-    "chrome-headless",
-    "local-runner"
-  ],
-  "homepage": "https://github.com/sairidev/hypeframe#readme",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/sairidev/hypeframe.git"
-  },
-  "bugs": {
-    "url": "https://github.com/sairidev/hypeframe/issues"
-  },
-  "author": "SairiDev",
+  "name": "hypeframe-monorepo",
+  "private": true,
   "type": "module",
-  "bin": {
-    "hypeframe": "bin/hypeframe.js"
-  },
-  "files": [
-    "bin",
-    "src",
-    "LICENSE",
-    "README.md"
+  "workspaces": [
+    "packages/*"
   ],
-  "engines": {
-    "node": ">=20.3"
-  },
-  "license": "MIT",
   "scripts": {
-    "test": "node --test"
+    "build": "bun run script/build.ts",
+    "dev": "node --import tsx packages/hypeframe/src/index.ts",
+    "typecheck": "tsc --noEmit -p packages/hypeframe",
+    "test": "bun run --cwd packages/hypeframe test",
+    "release": "bun run script/release.ts"
   },
-  "dependencies": {
-    "@puppeteer/browsers": "2.6.1",
-    "ffmpeg-static": "5.2.0",
-    "puppeteer-core": "23.11.1",
-    "ws": "8.18.0",
-    "yauzl": "3.2.0"
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "@types/ws": "8.18.2",
+    "@types/yauzl": "3.4.0",
+    "bun": "1.4.4",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2"
   }
 }

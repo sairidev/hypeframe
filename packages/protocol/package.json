@@ -1,0 +1,9 @@
+{
+  "name": "@hypeframe/protocol",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Message shapes and constants shared by HypeFrame Web, the gateway and the local engine (bundled into the hypeframe package).",
+  "type": "module",
+  "main": "src/index.ts",
+  "license": "MIT"
+}

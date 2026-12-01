@@ -1,0 +1,284 @@
+<p align="center">
+  <b>◆ hypeframe</b><br>
+  Mesin lokal untuk <a href="https://hype-frame.com">HypeFrame Web</a>.<br>
+  Klip dari kode, render video, dan (segera) asisten AI berjalan di perangkatmu sendiri. Web hanya tampilannya.
+</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/hypeframe"><img alt="npm" src="https://img.shields.io/npm/v/hypeframe?color=3DD6C3&label=npm"></a>
+  <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/lisensi-MIT-3DD6C3"></a>
+  <a href="README.md"><img alt="English" src="https://img.shields.io/badge/read-English-B49CFF"></a>
+</p>
+
+```bash
+npx hypeframe
+```
+
+> **Pratinjau.** HypeFrame Web sedang dibuka bertahap. Protokol dan perintah masih bisa berubah sebelum versi 1.0.
+
+## Daftar isi
+
+- [Cara kerja](#cara-kerja)
+- [Pasang](#pasang)
+- [Mulai cepat](#mulai-cepat)
+- [Perintah](#perintah)
+- [Render](#render)
+- [Keamanan dan privasi](#keamanan-dan-privasi)
+- [Folder data](#folder-data)
+- [Memecahkan masalah](#memecahkan-masalah)
+- [Untuk pengembang](#untuk-pengembang)
+- [Lisensi](#lisensi)
+
+## Cara kerja
+
+```
+ Browser kamu (HP / PC)                Server HypeFrame                    Perangkat kamu
+┌──────────────────────────┐     ┌──────────────────────────┐     ┌──────────────────────────────┐
+│ HypeFrame Web            │◄───►│ Gateway                  │◄────│ hypeframe (mesin lokal)      │
+│ editor, pratinjau,       │ WS  │ akun, daftar perangkat,  │ WS  │ (menghubungi gateway lebih   │
+│ project tersimpan di     │     │ meneruskan pesan kendali │     │  dulu, tanpa membuka port)   │
+│ browser                  │     └──────────────────────────┘     │ Chrome tanpa layar + ffmpeg  │
+│                          │◄────────── http://127.0.0.1 ─────────│ layanan render lokal         │
+└──────────────────────────┘   berkas project dan hasil render    └──────────────────────────────┘
+                               langsung, tidak lewat server
+```
+
+- **Sambungan.** Mesin membuka sambungan keluar ke gateway HypeFrame. Tidak perlu membuka port atau mengatur router.
+- **Yang lewat gateway hanya pesan kendali kecil**, misalnya "status" dan "minta kunci render".
+- **Berkas tidak lewat server.** Project dan hasil render berpindah langsung antara browser dan mesin lewat
+  `127.0.0.1`, di perangkat yang sama.
+- **Mesin motion yang sama.** Render memakai mesin motion yang sama dengan aplikasi HypeFrame di HP dan render server,
+  jadi hasilnya sama.
+
+## Pasang
+
+| | |
+|---|---|
+| Node.js | 20.3 atau lebih baru ([unduh](https://nodejs.org/id/download)) |
+| Sistem | Windows 10/11, macOS, Linux (x64 atau arm64) |
+| Android | Lewat Termux (`pkg install nodejs`). Render butuh Chromium; aplikasi HypeFrame (APK) lebih mudah. |
+| iPhone / iPad | Tidak bisa menjalankan mesin. Pakai HypeFrame Web dengan render "Di browser ini". |
+| Chrome | Memakai Chrome atau Edge yang sudah terpasang. Kalau tidak ada, Chrome for Testing diunduh sekali (± 150 MB). |
+| RAM | 8 GB atau lebih untuk video 1080p. 4 GB cukup untuk video kecil. |
+
+Jalankan sekali tanpa memasang:
+
+```bash
+npx hypeframe
+```
+
+Atau pasang supaya perintah `hypeframe` selalu ada (dibutuhkan untuk **Nyala otomatis**):
+
+```bash
+npm i -g hypeframe
+```
+
+```powershell
+# Windows, sekaligus memeriksa Node.js
+irm https://raw.githubusercontent.com/sairidev/hypeframe/main/install.ps1 | iex
+```
+
+```bash
+# macOS / Linux, sekaligus memeriksa Node.js
+curl -fsSL https://raw.githubusercontent.com/sairidev/hypeframe/main/install | bash
+```
+
+## Mulai cepat
+
+1. Buka [HypeFrame Web](https://hype-frame.com) lalu masuk dengan akun Google.
+2. Di perangkat yang akan bekerja, buka terminal (Windows: PowerShell) lalu jalankan `hypeframe` (atau
+   `npx hypeframe`).
+
+```
+  ◆ hypeframe v0.2.0
+  mesin lokal untuk HypeFrame Web
+
+  Akun       ▲ belum tersambung
+  Mesin      mati
+  Perangkat  LAPTOP-RAFI (windows)
+  Render     Chrome · GPU mati
+  24 jam     -
+  Versi      0.2.0 · Node 22.15.0
+
+◆  Mau apa?
+│  ● Nyalakan mesin (sambungkan akun dulu)
+│  ○ Buka HypeFrame Web
+│  ○ Tes kecepatan render
+│  ○ Riwayat render
+│  ○ ✦ Asisten AI di mesin (segera hadir)
+│  ○ Nyala otomatis
+│  ○ Pengaturan
+│  ○ Periksa perangkat
+│  ○ Bersihkan ruang
+│  ○ Buat laporan masalah
+│  ○ Perbarui hypeframe
+│  ○ Sambungkan ke akun
+│  ○ Keluar
+└
+```
+
+3. Pilih **Nyalakan mesin**. Mesin mencetak kode dan tautan, lalu membuka browser:
+
+```
+16:03:20  ● Buka https://hype-frame.com/sambung?kode=KJ4M-7QXP lalu tekan Sambungkan. Kode: KJ4M-7QXP
+```
+
+4. Periksa nama perangkat di halaman itu, lalu tekan **Sambungkan**.
+
+```
+16:03:31  ✔ Tersambung ke akun r***@gmail.com
+16:03:32  ✔ Mesin siap. Biarkan jendela ini terbuka selama memakai HypeFrame Web.
+16:03:32  ↳ Tekan Ctrl+C untuk berhenti.
+16:03:36  ✔ Render siap (Chrome 131.0.6778.86).
+```
+
+Biarkan jendela itu terbuka. Di HypeFrame Web, pojok layar menampilkan **"Mesin: LAPTOP-RAFI · tersambung"**. Lain
+kali cukup jalankan `hypeframe` lagi; perangkat yang sudah tersambung tidak perlu kode baru.
+
+Teks terminal memakai Bahasa Indonesia bila sistemmu berbahasa Indonesia, selain itu bahasa Inggris. Kunci pilihannya
+dengan `hypeframe config --language id|en|auto` atau `HYPEFRAME_LANG`.
+
+## Perintah
+
+`hypeframe` tanpa perintah membuka menu di terminal. Di luar terminal (layanan, nyala otomatis, CI) mesin langsung
+menyala. Setiap pilihan menu juga ada sebagai perintah:
+
+| Perintah | Fungsi |
+|---|---|
+| `hypeframe start` | Nyalakan mesin; menyambungkan akun dulu bila perlu |
+| `hypeframe login` | Sambungkan perangkat ini ke akun HypeFrame |
+| `hypeframe logout` | Hapus token perangkat dari komputer ini (`keluar` juga bisa). Untuk mencabut dari sisi akun, pakai **Putuskan** di web |
+| `hypeframe status` | Akun, mesin, render, versi |
+| `hypeframe open` | Buka HypeFrame Web di browser |
+| `hypeframe doctor` | Periksa Node, ruang disk, ffmpeg, Chrome dan encodernya, gateway, web |
+| `hypeframe bench` | Ukur encoding H.264 720p dan 1080p di Chrome render; perkiraan untuk video 60 detik |
+| `hypeframe history` | Render 24 jam terakhir, dengan lokasi berkasnya |
+| `hypeframe autostart on\|off` | Nyalakan mesin saat masuk ke komputer (folder Startup / LaunchAgent / systemd user) |
+| `hypeframe config` | Nama perangkat, GPU, bahasa; interaktif di terminal |
+| `hypeframe clean` | Hapus Chrome unduhan, cache halaman render, log lama, dan render yang gagal. Video yang sudah jadi tetap disimpan |
+| `hypeframe report` | Buat laporan masalah (versi, pengaturan, log terbaru) dengan token disamarkan |
+| `hypeframe update` | `npm i -g hypeframe@latest` |
+
+| Pilihan | Arti |
+|---|---|
+| `--gpu` / `--no-gpu` | Render memakai GPU perangkat: lebih cepat untuk WebGL berat. Tanpa itu, render memakai SwiftShader seperti render server, jadi hasilnya sama persis |
+| `--name <nama>` | Nama perangkat di web (bawaan: nama komputer, paling panjang 40 huruf) |
+| `--no-browser` | Jangan buka browser saat menyambungkan; tautan tetap dicetak. Untuk server tanpa layar |
+| `--language id\|en\|auto` | Bahasa terminal (bersama `config`) |
+| `--gateway <url>` | Alamat gateway (bawaan `https://api.sairipedia.com`) |
+| `--web <url>` | Alamat HypeFrame Web (bawaan `https://hype-frame.com`). Halaman render diambil dari sini, dan hanya alamat ini yang boleh memakai layanan render lokal |
+
+Ejaan 0.1.0 `--nama` dan `--tanpa-browser` tetap berlaku.
+
+| Variabel lingkungan | Arti |
+|---|---|
+| `HYPEFRAME_GATEWAY_URL`, `HYPEFRAME_WEB_URL` | Sama dengan `--gateway`, `--web` |
+| `HYPEFRAME_DIR` | Folder data (bawaan `~/.hypeframe`) |
+| `HYPEFRAME_CHROME` | Chrome tertentu, menggantikan pencarian otomatis |
+| `HYPEFRAME_LANG` | `id` atau `en` |
+| `NO_COLOR`, `FORCE_COLOR` | Matikan atau paksa warna terminal |
+
+Satu folder data hanya menjalankan satu mesin. Salinan kedua berhenti dengan pesan "Mesin sudah berjalan di terminal
+lain."
+
+### Mengelola perangkat
+
+Halaman **Setelan → Perangkat saya** di HypeFrame Web menampilkan nama, sistem, status, versi mesin, dan kesiapan render
+tiap perangkat. Kamu bisa **ganti nama**, **jadikan utama** (dipakai bila beberapa tersambung), atau **putuskan** (token
+dicabut dan mesin di komputer itu langsung berhenti). Satu akun paling banyak **5 perangkat**. Mesin yang terlalu lama
+ditandai **Perlu diperbarui**: jalankan `hypeframe update` atau `npx hypeframe@latest`.
+
+## Render
+
+**Yang dirender di mesin:** simpan video bila "Di mesin" dipilih, dan klip dari kode (mesin dulu, lalu render server
+untuk paket Max, lalu browser).
+
+**Jalannya satu render**
+
+1. Web meminta kunci render ke mesin lewat gateway, lalu mengirim project langsung ke `http://127.0.0.1:<port>` per
+   potongan 8 MB, masing-masing dengan sidik sha256.
+2. Mesin membuka Chrome tanpa layar dengan profil baru dan memuat halaman render HypeFrame. Halaman itu diambil dari
+   HypeFrame Web dan disimpan per versi; berkas yang jarang dipakai seperti huruf dan efek diambil saat dibutuhkan.
+3. Hasil MP4 (H.264) kembali ke browser. Klip transparan menjadi WebM.
+
+**Batasan:** satu render dalam satu waktu (yang lain antre), paling lama 30 menit per render, hasil disimpan 24 jam.
+**Klip transparan** butuh Chrome yang bisa membuat VP9 dengan alpha. Chrome tanpa layar di Windows tidak bisa, jadi
+mesin menolaknya dengan cepat dan web membuatnya di tempat lain; terminal memberi tahu hal ini saat mesin menyala.
+
+## Keamanan dan privasi
+
+- **Hanya pesan yang diizinkan.** Mesin menerima `status` dan `kunci` (kunci render), selain itu ditolak. Gateway juga
+  menyaring, tetapi mesin tidak bergantung pada itu, jadi server tidak bisa menyuruh mesin menjalankan perintah
+  sembarangan. Terminal jarak jauh tidak ada.
+- **Layanan render lokal** hanya mendengarkan di `127.0.0.1`. CORS hanya untuk alamat HypeFrame Web, dengan izin akses
+  jaringan lokal dari Chrome. Setiap render butuh tiket bertanda tangan (HMAC-SHA256) dengan kunci acak yang dibuat
+  setiap mesin menyala; kunci itu hanya diberikan lewat gateway ke tab yang masuk dengan akun pemilik mesin.
+- **Chrome yang merender tidak punya internet.** Semua nama host diblokir kecuali `127.0.0.1`, jadi kode di klip tidak
+  bisa mengirim data keluar.
+- **Token perangkat** (`hfm_…`) tersimpan di `~/.hypeframe/akun.json`, hanya bisa dibaca pemilik. Token tidak pernah
+  dicetak, dan disamarkan di berkas log maupun laporan masalah. Gateway hanya menyimpan sidiknya (sha256).
+- **Kode pancingan.** Jangan menyetujui kode yang tidak kamu jalankan sendiri. Bila kode diminta dari jaringan yang
+  berbeda dengan browser kamu, halaman persetujuan menampilkan peringatan.
+- **Yang dikirim ke server:** nama perangkat, sistem operasi, versi mesin, kemampuan render, dan port lokal. Project
+  dan video tidak.
+
+Menemukan celah keamanan? Lihat [SECURITY.md](SECURITY.md).
+
+## Folder data
+
+```
+~/.hypeframe/
+├── akun.json          token perangkat (hanya dibaca pemilik)
+├── settings.json      nama, GPU, bahasa, alamat
+├── mesin.kunci        satu mesin per folder
+├── log/hypeframe.log  log teks biasa, token disamarkan (diputar tiap 1 MB)
+├── cache/
+│   ├── chrome/        Chrome for Testing (bila diunduh)
+│   └── halaman/<ver>/ halaman render dari HypeFrame Web (2 versi terakhir)
+└── kerja/render/      tugas render dan hasilnya (dihapus otomatis)
+```
+
+Untuk menghapus semuanya: tekan **Putuskan** di web, lalu hapus folder `~/.hypeframe`.
+
+## Memecahkan masalah
+
+Mulai dengan `hypeframe doctor`: semua kebutuhan mesin diperiksa, dan yang menghalangi render ditandai.
+
+| Gejala | Penyebab dan cara mengatasi |
+|---|---|
+| `npx` tidak dikenal | Node.js belum terpasang atau terlalu lama. Pasang Node.js 20.3+ |
+| "Gateway tidak terjangkau. Mencoba lagi..." | Internet atau server bermasalah. Mesin terus mencoba sendiri |
+| "Kode sudah kedaluwarsa" | Kode berlaku 10 menit. Jalankan `hypeframe` lagi |
+| "Akun ini sudah punya 5 perangkat" | Putuskan satu perangkat di **Perangkat saya** |
+| Web menampilkan "terputus" | Jendela mesin tertutup, komputer tidur, atau internet putus. Jalankan lagi; mesin juga menyambung ulang sendiri |
+| "Render di mesin ini belum bisa: …" | Chrome atau halaman render belum siap. Mesin mencoba lagi tiap 10 menit. Periksa internet, atau atur `HYPEFRAME_CHROME` |
+| Web: "mesin tidak bisa dijangkau dari browser ini" | Web dibuka di perangkat lain, atau izin akses jaringan lokal ditolak. Buka web di perangkat yang sama dan izinkan aksesnya. Sementara itu video dibuat di browser |
+| "klip transparan dibuat di tempat lain" | Chrome ini tidak punya VP9 alpha. Klip transparan dibuat di server atau browser |
+| "Versi mesin ini terlalu lama" | `hypeframe update` atau `npx hypeframe@latest` |
+| "sudah tersambung dari jendela atau komputer lain" | Token yang sama dipakai di tempat lain. Tutup salah satunya |
+| Render 1080p gagal "Encoding error." | Memori tidak cukup. Tutup aplikasi lain, atau pilih kualitas **Hemat** |
+
+Masih bermasalah? Jalankan `hypeframe report` dan kirim berkasnya ke tim HypeFrame.
+
+## Untuk pengembang
+
+Repo ini monorepo kecil bergaya [OpenCode](https://opencode.ai): TypeScript, Bun untuk alat kerja, dan paket yang
+berjalan di Node.js biasa. Struktur folder, perintah pengembangan, dan protokol ada di [README.md](README.md#development)
+(bahasa Inggris), juga [CONTRIBUTING.md](CONTRIBUTING.md) dan [AGENTS.md](AGENTS.md).
+
+```bash
+npm install
+npm run dev -- status       # jalankan dari sumber (tsx)
+npm run typecheck
+npm test
+npm run build
+```
+
+## Lisensi
+
+[MIT](LICENSE) untuk kode di repo ini. Paket yang ikut terpasang membawa lisensinya sendiri: `ws`, `yauzl`,
+`picocolors`, `@clack/prompts` (MIT); `puppeteer-core`, `@puppeteer/browsers` (Apache-2.0); `ffmpeg-static`
+(GPL-3.0-or-later, termasuk biner ffmpeg yang diunduhnya).
+
+Chrome for Testing diunduh dari Google dengan ketentuan Google. Halaman render HypeFrame (termasuk Remotion dan GSAP)
+**tidak** ada di paket ini; halaman itu diambil dari HypeFrame Web saat dipakai dan mengikuti lisensinya masing-masing.

@@ -1,6 +1,13 @@
 node_modules/
+dist/
 *.log
+*.tgz
 .DS_Store
 Thumbs.db
-# folder data uji (HYPEFRAME_MESIN_DIR) bila dibuat di dalam repo
+# copied from the repo root by script/build.ts
+packages/hypeframe/README.md
+packages/hypeframe/LICENSE
+# test data folder (HYPEFRAME_DIR) when created inside the repo
 .hypeframe/
+# private design notes
+specs/

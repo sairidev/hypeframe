@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# hypeframe installer for macOS and Linux:
+#   curl -fsSL https://raw.githubusercontent.com/sairidev/hypeframe/main/install | bash
+# Checks Node.js (20.3+), installs the npm package globally, then shows how to start.
+set -euo pipefail
+
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+  TEAL=$'\033[38;2;61;214;195m'
+  VIOLET=$'\033[38;2;180;156;255m'
+  GREEN=$'\033[38;2;74;222;128m'
+  YELLOW=$'\033[38;2;250;204;21m'
+  RED=$'\033[38;2;248;113;113m'
+  MUTED=$'\033[2m'
+  BOLD=$'\033[1m'
+  NC=$'\033[0m'
+else
+  TEAL='' VIOLET='' GREEN='' YELLOW='' RED='' MUTED='' BOLD='' NC=''
+fi
+
+info() { printf '%s●%s %s\n' "$TEAL" "$NC" "$1"; }
+ok() { printf '%s✔%s %s\n' "$GREEN" "$NC" "$1"; }
+warn() { printf '%s▲%s %s\n' "$YELLOW" "$NC" "$1"; }
+fail() { printf '%s✖ %s%s\n' "$RED" "$1" "$NC" >&2; exit 1; }
+
+printf '\n  %s◆%s %shypeframe%s %sinstaller%s\n\n' "$TEAL" "$NC" "$BOLD" "$NC" "$MUTED" "$NC"
+
+if ! command -v node >/dev/null 2>&1; then
+  warn "Node.js is not installed."
+  printf '  %sInstall Node.js 20.3 or newer from https://nodejs.org, then run this again.%s\n' "$MUTED" "$NC"
+  case "$(uname -s)" in
+    Darwin) printf '  %sWith Homebrew: brew install node%s\n' "$MUTED" "$NC" ;;
+    Linux) printf '  %sWith your package manager, or: https://github.com/nvm-sh/nvm%s\n' "$MUTED" "$NC" ;;
+  esac
+  exit 1
+fi
+
+version="$(node -p 'process.versions.node')"
+major="${version%%.*}"
+rest="${version#*.}"
+minor="${rest%%.*}"
+if [ "$major" -lt 20 ] || { [ "$major" -eq 20 ] && [ "$minor" -lt 3 ]; }; then
+  fail "Node.js $version is too old. hypeframe needs 20.3 or newer (https://nodejs.org)."
+fi
+ok "Node.js $version"
+
+command -v npm >/dev/null 2>&1 || fail "npm was not found next to Node.js."
+
+info "Installing hypeframe with npm..."
+if ! npm install -g hypeframe@latest --no-fund --no-audit; then
+  warn "Global install failed. If npm needs root here, either fix the npm prefix"
+  printf '  %s(https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally)%s\n' "$MUTED" "$NC"
+  printf '  %sor run without installing: npx hypeframe%s\n' "$MUTED" "$NC"
+  exit 1
+fi
+
+installed="$(hypeframe --version 2>/dev/null || true)"
+ok "hypeframe ${installed:-installed}"
+printf '\n  Run %shypeframe%s to open the menu, or %shypeframe start%s to start the engine.\n' "$BOLD" "$NC" "$BOLD" "$NC"
+printf '  %s✦ HypeFrame Web: https://hype-frame.com%s\n\n' "$VIOLET" "$NC"
