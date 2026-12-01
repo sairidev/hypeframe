@@ -30,9 +30,10 @@ const WEB = opsi('web', process.env.HYPEFRAME_WEB_URL || 'https://hypeframe.sair
 const cetak = (s) => console.log(s);
 
 function bukaBrowser(url) {
-  // --tanpa-browser: untuk server tanpa layar dan uji otomatis (tautan tetap dicetak)
-  if (!/^https?:\/\//.test(url) || arg.includes('--tanpa-browser')) return;
-  const [cmd, args] = process.platform === 'win32' ? ['cmd', ['/c', 'start', '""', url.replace(/&/g, '^&')]] : [process.platform === 'darwin' ? 'open' : 'xdg-open', [url]];
+  // --tanpa-browser: untuk server tanpa layar dan uji otomatis (tautan tetap dicetak). Hanya tautan persetujuan yang
+  // disusun sendiri (origin web + kode sah) yang dibuka, dan tanpa shell: Windows memakai explorer.exe, bukan cmd.
+  if (arg.includes('--tanpa-browser') || !/^https?:\/\/[A-Za-z0-9.-]+(:\d+)?\/sambung\?kode=[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/.test(url)) return;
+  const [cmd, args] = process.platform === 'win32' ? ['explorer.exe', [url]] : [process.platform === 'darwin' ? 'open' : 'xdg-open', [url]];
   const p = spawn(cmd, args, { stdio: 'ignore', detached: true });
   p.on('error', () => undefined);
   p.unref();
@@ -55,7 +56,7 @@ async function utama() {
   cetak(`HypeFrame mesin ${VERSI} (${namaOs()}, ${NAMA})`);
   let akun = bacaAkun();
   if (!akun || akun.gateway !== GATEWAY) {
-    const a = await pasangkan({ gateway: GATEWAY, nama: NAMA, os: namaOs(), versi: VERSI, cetak, bukaBrowser });
+    const a = await pasangkan({ gateway: GATEWAY, web: WEB, nama: NAMA, os: namaOs(), versi: VERSI, cetak, bukaBrowser });
     akun = { ...a, gateway: GATEWAY };
     simpanAkun(akun);
   }
