@@ -71,9 +71,11 @@ function buildStandalone(names: string[]) {
     const archive = path.join(out, `hypeframe-${name}.${windows ? 'zip' : 'tar.gz'}`);
     fs.rmSync(archive, { force: true });
     if (windows) {
-      // bsdtar (Windows 10+, macOS) writes zip with -a; Linux runners have zip
-      if (spawnSync('zip', ['-v'], { stdio: 'ignore' }).status === 0) run('zip', ['-j', '-q', archive, bin, path.join(dir, 'LICENSE')]);
-      else run('tar', ['-a', '-c', '-f', archive, '-C', dir, path.basename(bin), 'LICENSE']);
+      // Linux and macOS have zip. Windows has bsdtar (writes zip with -a) in System32; the `tar` first on PATH there
+      // may be Git's GNU tar, which cannot write zip and reads "D:" as a remote host.
+      const bsdtar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+      if (process.platform === 'win32') run(bsdtar, ['-a', '-c', '-f', archive, '-C', dir, path.basename(bin), 'LICENSE']);
+      else run('zip', ['-j', '-q', archive, bin, path.join(dir, 'LICENSE')]);
     } else run('tar', ['-czf', archive, '-C', dir, path.basename(bin), 'LICENSE']);
     console.log(`${mark} ${name}: ${(fs.statSync(bin).size / 1048576).toFixed(0)} MB binary, ${(fs.statSync(archive).size / 1048576).toFixed(0)} MB ${path.basename(archive)}`);
   }

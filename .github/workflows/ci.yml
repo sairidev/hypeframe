@@ -38,7 +38,9 @@ jobs:
       - name: standalone binary for this runner
         run: |
           npx bun run script/build.ts --compile host
-          bin="$(ls dist/standalone/*/hypeframe dist/standalone/*/hypeframe.exe 2>/dev/null | head -1)"
+          bin=""
+          for f in dist/standalone/*/hypeframe dist/standalone/*/hypeframe.exe; do [ -f "$f" ] && bin="$f"; done
+          test -n "$bin"
           test "$("$bin" --version)" = "$(node -p "require('./packages/hypeframe/package.json').version")"
           "$bin" status
         shell: bash
