@@ -2,8 +2,8 @@
 //   Windows  a .cmd in the Startup folder (minimised window)
 //   macOS    ~/Library/LaunchAgents/com.hypeframe.engine.plist
 //   Linux    systemd --user unit, or an XDG autostart entry when systemd is not there
-// The entry runs this exact Node and this exact hypeframe script, so it needs a global install (npm i -g hypeframe),
-// not the temporary npx copy. After updating Node, run `hypeframe autostart on` again.
+// The entry runs this exact hypeframe: the standalone binary, or this Node with this script for a global npm install.
+// A temporary npx copy cannot be used. After updating Node, run `hypeframe autostart on` again.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,6 +12,7 @@ import { readAccount } from '../../config/account.js';
 import { logDir } from '../../config/paths.js';
 import { t } from '../../ui/locale.js';
 import { log } from '../../ui/log.js';
+import { INSTALL_URL, launchCommand } from '../../util/runtime.js';
 
 function entryFile(): string {
   const home = os.homedir();
@@ -23,16 +24,6 @@ function entryFile(): string {
 
 function hasSystemd() {
   return process.platform === 'linux' && spawnSync('systemctl', ['--user', '--version'], { stdio: 'ignore' }).status === 0;
-}
-
-/** The running hypeframe script, or null when it is a temporary npx copy. */
-export function installedScript(): string | null {
-  try {
-    const script = fs.realpathSync(process.argv[1] || '');
-    return /[\\/]_npx[\\/]/.test(script) ? null : script;
-  } catch {
-    return null;
-  }
 }
 
 export const autostartEnabled = () => fs.existsSync(entryFile());
@@ -52,20 +43,20 @@ export function autostart(mode: string | undefined) {
     log.ok(t('autostart.off'));
     return;
   }
-  const script = installedScript();
-  if (!script) {
+  const cmd = launchCommand();
+  if (!cmd) {
     log.warn(t('autostart.needGlobal'));
-    log.detail('npm i -g hypeframe');
+    log.detail(`curl -fsSL ${INSTALL_URL} | bash`);
     return;
   }
   if (!readAccount()) {
     log.warn(t('autostart.needLogin'));
     return;
   }
-  const node = process.execPath;
+  const quoted = cmd.map((c) => `"${c}"`).join(' ');
   fs.mkdirSync(path.dirname(file), { recursive: true });
   if (process.platform === 'win32') {
-    fs.writeFileSync(file, `@echo off\r\nstart "HypeFrame" /min "${node}" "${script}" start --no-browser\r\n`);
+    fs.writeFileSync(file, `@echo off\r\nstart "HypeFrame" /min ${quoted} start --no-browser\r\n`);
   } else if (process.platform === 'darwin') {
     const out = path.join(logDir(), 'autostart.log');
     fs.writeFileSync(
@@ -74,7 +65,7 @@ export function autostart(mode: string | undefined) {
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>com.hypeframe.engine</string>
-  <key>ProgramArguments</key><array><string>${xml(node)}</string><string>${xml(script)}</string><string>start</string><string>--no-browser</string></array>
+  <key>ProgramArguments</key><array>${cmd.map((c) => `<string>${xml(c)}</string>`).join('')}<string>start</string><string>--no-browser</string></array>
   <key>RunAtLoad</key><true/>
   <key>StandardOutPath</key><string>${xml(out)}</string>
   <key>StandardErrorPath</key><string>${xml(out)}</string>
@@ -84,12 +75,12 @@ export function autostart(mode: string | undefined) {
   } else if (file.endsWith('.service')) {
     fs.writeFileSync(
       file,
-      `[Unit]\nDescription=HypeFrame engine\nAfter=network-online.target\n\n[Service]\nExecStart="${node}" "${script}" start --no-browser\nRestart=on-failure\nRestartSec=60\n\n[Install]\nWantedBy=default.target\n`,
+      `[Unit]\nDescription=HypeFrame engine\nAfter=network-online.target\n\n[Service]\nExecStart=${quoted} start --no-browser\nRestart=on-failure\nRestartSec=60\n\n[Install]\nWantedBy=default.target\n`,
     );
     spawnSync('systemctl', ['--user', 'daemon-reload'], { stdio: 'ignore' });
     spawnSync('systemctl', ['--user', 'enable', 'hypeframe.service'], { stdio: 'ignore' });
   } else {
-    fs.writeFileSync(file, `[Desktop Entry]\nType=Application\nName=HypeFrame engine\nExec="${node}" "${script}" start --no-browser\nTerminal=false\nX-GNOME-Autostart-enabled=true\n`);
+    fs.writeFileSync(file, `[Desktop Entry]\nType=Application\nName=HypeFrame engine\nExec=${quoted} start --no-browser\nTerminal=false\nX-GNOME-Autostart-enabled=true\n`);
   }
   log.ok(t('autostart.on'));
   log.detail(file);

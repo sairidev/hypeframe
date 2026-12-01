@@ -13,8 +13,8 @@ import { t } from '../../ui/locale.js';
 import { log, mask } from '../../ui/log.js';
 import { bytes, sizeOf } from '../../util/format.js';
 import { openUrl, WEB_ORIGIN } from '../../util/open.js';
+import { INSTALL_URL, isStandalone, launchCommand, runtimeLabel } from '../../util/runtime.js';
 import type { Args } from '../args.js';
-import { installedScript } from './autostart.js';
 
 /** Removes the downloaded Chrome, cached render pages, old logs and failed or cancelled jobs. Finished videos stay. */
 export async function clean() {
@@ -53,7 +53,7 @@ export function report() {
   const lines = [
     `hypeframe ${VERSION}`,
     `created ${new Date().toISOString()}`,
-    `node ${process.versions.node} · ${process.platform} ${os.release()} ${process.arch} · ${os.cpus()[0]?.model ?? '?'} ×${os.cpus().length} · ${bytes(os.totalmem())} RAM`,
+    `${runtimeLabel()} · ${process.platform} ${os.release()} ${process.arch} · ${os.cpus()[0]?.model ?? '?'} ×${os.cpus().length} · ${bytes(os.totalmem())} RAM`,
     `gateway ${s.gateway}`,
     `web ${s.web}`,
     `gpu ${s.gpu}`,
@@ -72,16 +72,22 @@ export function report() {
   return file;
 }
 
+/** Standalone binary: runs the installer again (it swaps the binary). npm install: npm i -g. npx: says how. */
 export function update() {
-  if (!installedScript()) {
+  if (!launchCommand()) {
     log.info(t('update.npx'));
     log.detail('npx hypeframe@latest');
     return;
   }
   log.info(t('update.running'));
-  const r = spawnSync('npm', ['i', '-g', 'hypeframe@latest'], { stdio: 'inherit', shell: process.platform === 'win32' });
+  const win = process.platform === 'win32';
+  const r = isStandalone()
+    ? win
+      ? spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', `irm ${INSTALL_URL}.ps1 | iex`], { stdio: 'inherit' })
+      : spawnSync('bash', ['-c', `curl -fsSL ${INSTALL_URL} | bash`], { stdio: 'inherit' })
+    : spawnSync('npm', ['i', '-g', 'hypeframe@latest'], { stdio: 'inherit', shell: win });
   if (r.status === 0) log.ok(t('update.done'));
-  else log.error(t('update.failed'));
+  else log.error(isStandalone() ? t('update.failedStandalone') : t('update.failed'));
 }
 
 export function openWeb(args: Args) {

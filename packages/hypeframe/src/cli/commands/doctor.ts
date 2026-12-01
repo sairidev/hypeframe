@@ -2,8 +2,9 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import ffmpegPath from 'ffmpeg-static';
 import { readAccount, maskEmail } from '../../config/account.js';
+import { FFMPEG_PINNED, findFfmpeg } from '../../render/ffmpeg.js';
+import { isStandalone, runtimeLabel } from '../../util/runtime.js';
 import { cacheDir, dataDir } from '../../config/paths.js';
 import { resolveSettings } from '../../config/settings.js';
 import { cachedChrome, checkChrome, findChrome } from '../../render/chrome.js';
@@ -41,8 +42,11 @@ export async function doctor(args: Args): Promise<Check[]> {
   };
   console.log(`\n  ${color.bold(t('doctor.title'))}\n`);
 
-  const [maj, min] = process.versions.node.split('.').map(Number);
-  show({ label: 'Node.js', result: maj > 20 || (maj === 20 && min >= 3) ? 'ok' : 'error', detail: `${process.versions.node}${maj < 20 || (maj === 20 && min < 3) ? ` ${t('doctor.nodeOld')}` : ''}` });
+  if (isStandalone()) show({ label: 'Runtime', result: 'ok', detail: runtimeLabel() });
+  else {
+    const [maj, min] = process.versions.node.split('.').map(Number);
+    show({ label: 'Node.js', result: maj > 20 || (maj === 20 && min >= 3) ? 'ok' : 'error', detail: `${process.versions.node}${maj < 20 || (maj === 20 && min < 3) ? ` ${t('doctor.nodeOld')}` : ''}` });
+  }
 
   try {
     const probe = path.join(dataDir(), `.probe-${process.pid}`);
@@ -55,9 +59,11 @@ export async function doctor(args: Args): Promise<Check[]> {
     show({ label: t('doctor.disk'), result: 'error', detail: (e as Error).message });
   }
 
-  const ff = ffmpegPath as unknown as string | null;
-  if (!ff || !fs.existsSync(ff)) show({ label: 'ffmpeg', result: 'error', detail: t('doctor.noFfmpeg') });
-  else {
+  const ff = await findFfmpeg(cacheDir());
+  if (!ff) {
+    const canDownload = !!FFMPEG_PINNED[`${process.platform}-${process.arch}`];
+    show({ label: 'ffmpeg', result: canDownload ? 'warn' : 'error', detail: canDownload ? t('doctor.ffmpegLater') : t('doctor.noFfmpeg') });
+  } else {
     const r = spawnSync(ff, ['-hide_banner', '-version'], { encoding: 'utf8', timeout: 15_000 });
     const v = /ffmpeg version (\S+)/.exec(r.stdout || '')?.[1];
     show({ label: 'ffmpeg', result: v ? 'ok' : 'error', detail: v || t('doctor.noFfmpeg') });

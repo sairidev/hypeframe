@@ -1,59 +1,163 @@
 #!/usr/bin/env bash
 # hypeframe installer for macOS and Linux:
-#   curl -fsSL https://raw.githubusercontent.com/sairidev/hypeframe/main/install | bash
-# Checks Node.js (20.3+), installs the npm package globally, then shows how to start.
+#
+#   curl -fsSL https://hype-frame.com/install | bash
+#
+# Downloads the standalone hypeframe binary (no Node.js needed) from GitHub Releases, checks its sha256, installs it
+# to ~/.hypeframe/bin and adds that folder to PATH. Where no binary fits (Android/Termux, FreeBSD, ...) it falls back
+# to `npm i -g hypeframe` when Node.js 20.3+ is there.
+#
+# Options (environment variables, or flags after `bash -s --`):
+#   HYPEFRAME_VERSION=0.3.0    --version 0.3.0    a specific version instead of the latest
+#   HYPEFRAME_INSTALL_DIR=...  --dir <path>       install somewhere else
+#   HYPEFRAME_NO_MODIFY_PATH=1 --no-modify-path   leave shell profiles alone
 set -euo pipefail
 
+REPO="sairidev/hypeframe"
+VERSION="${HYPEFRAME_VERSION:-}"
+INSTALL_DIR="${HYPEFRAME_INSTALL_DIR:-$HOME/.hypeframe/bin}"
+NO_MODIFY_PATH="${HYPEFRAME_NO_MODIFY_PATH:-}"
+BASE_URL="${HYPEFRAME_DOWNLOAD_BASE:-}" # tests only: a folder with the archives and SHA256SUMS
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --version) VERSION="${2:-}"; shift 2 ;;
+    --dir) INSTALL_DIR="${2:-}"; shift 2 ;;
+    --no-modify-path) NO_MODIFY_PATH=1; shift ;;
+    *) shift ;;
+  esac
+done
+VERSION="${VERSION#v}"
+
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
-  TEAL=$'\033[38;2;61;214;195m'
-  VIOLET=$'\033[38;2;180;156;255m'
-  GREEN=$'\033[38;2;74;222;128m'
-  YELLOW=$'\033[38;2;250;204;21m'
-  RED=$'\033[38;2;248;113;113m'
-  MUTED=$'\033[2m'
-  BOLD=$'\033[1m'
-  NC=$'\033[0m'
+  TEAL=$'\033[38;2;61;214;195m' VIOLET=$'\033[38;2;180;156;255m' GREEN=$'\033[38;2;74;222;128m'
+  YELLOW=$'\033[38;2;250;204;21m' RED=$'\033[38;2;248;113;113m' MUTED=$'\033[2m' BOLD=$'\033[1m' NC=$'\033[0m'
 else
   TEAL='' VIOLET='' GREEN='' YELLOW='' RED='' MUTED='' BOLD='' NC=''
 fi
-
 info() { printf '%s●%s %s\n' "$TEAL" "$NC" "$1"; }
 ok() { printf '%s✔%s %s\n' "$GREEN" "$NC" "$1"; }
 warn() { printf '%s▲%s %s\n' "$YELLOW" "$NC" "$1"; }
+detail() { printf '  %s↳ %s%s\n' "$MUTED" "$1" "$NC"; }
 fail() { printf '%s✖ %s%s\n' "$RED" "$1" "$NC" >&2; exit 1; }
 
 printf '\n  %s◆%s %shypeframe%s %sinstaller%s\n\n' "$TEAL" "$NC" "$BOLD" "$NC" "$MUTED" "$NC"
 
-if ! command -v node >/dev/null 2>&1; then
-  warn "Node.js is not installed."
-  printf '  %sInstall Node.js 20.3 or newer from https://nodejs.org, then run this again.%s\n' "$MUTED" "$NC"
-  case "$(uname -s)" in
-    Darwin) printf '  %sWith Homebrew: brew install node%s\n' "$MUTED" "$NC" ;;
-    Linux) printf '  %sWith your package manager, or: https://github.com/nvm-sh/nvm%s\n' "$MUTED" "$NC" ;;
+command -v curl >/dev/null 2>&1 || fail "curl is required."
+command -v tar >/dev/null 2>&1 || fail "tar is required."
+
+# ---- which binary fits this machine
+npm_fallback() {
+  if command -v node >/dev/null 2>&1; then
+    local v major minor rest
+    v="$(node -p 'process.versions.node')"; major="${v%%.*}"; rest="${v#*.}"; minor="${rest%%.*}"
+    if [ "$major" -gt 20 ] || { [ "$major" -eq 20 ] && [ "$minor" -ge 3 ]; }; then
+      warn "$1"
+      info "Installing with npm instead (Node.js $v)..."
+      npm install -g "hypeframe@${VERSION:-latest}" --no-fund --no-audit || fail "npm install failed. You can still run: npx hypeframe"
+      ok "hypeframe $(hypeframe --version 2>/dev/null || echo installed)"
+      printf '\n  Run %shypeframe%s to open the menu.\n\n' "$BOLD" "$NC"
+      exit 0
+    fi
+  fi
+  fail "$1 Install Node.js 20.3+ (https://nodejs.org) and run: npx hypeframe"
+}
+
+os="$(uname -s)"
+arch="$(uname -m)"
+case "$os" in
+  Linux) os=linux ;;
+  Darwin) os=darwin ;;
+  MINGW* | MSYS* | CYGWIN*) fail "On Windows use PowerShell: irm https://hype-frame.com/install.ps1 | iex" ;;
+  *) npm_fallback "No hypeframe binary for $os." ;;
+esac
+if [ "$os" = linux ] && { [ -n "${TERMUX_VERSION:-}" ] || [ "$(uname -o 2>/dev/null)" = Android ]; }; then
+  npm_fallback "No hypeframe binary for Android."
+fi
+case "$arch" in
+  x86_64 | amd64) arch=x64 ;;
+  aarch64 | arm64) arch=arm64 ;;
+  *) npm_fallback "No hypeframe binary for $arch." ;;
+esac
+# an x64 shell on Apple Silicon (Rosetta) still gets the native arm64 binary
+if [ "$os" = darwin ] && [ "$arch" = x64 ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)" = 1 ]; then arch=arm64; fi
+
+target="$os-$arch"
+if [ "$os" = linux ]; then
+  # musl's ldd exits non-zero, which pipefail would turn into "not musl"
+  if [ -f /etc/alpine-release ] || { ldd --version 2>&1 || true; } | grep -qi musl; then
+    target="$target-musl"
+  elif [ "$arch" = x64 ] && ! grep -qw avx2 /proc/cpuinfo 2>/dev/null; then
+    target="$target-baseline" # older CPUs without AVX2
+  fi
+fi
+asset="hypeframe-$target.tar.gz"
+
+if [ -n "$BASE_URL" ]; then
+  base="$BASE_URL"
+elif [ -n "$VERSION" ]; then
+  base="https://github.com/$REPO/releases/download/v$VERSION"
+else
+  base="https://github.com/$REPO/releases/latest/download"
+fi
+
+# ---- download and check
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+info "Downloading hypeframe ${VERSION:-latest} for $target..."
+if [ -t 2 ]; then progress=(--progress-bar); else progress=(--silent --show-error); fi
+curl -fL "${progress[@]}" -o "$tmp/$asset" "$base/$asset" || npm_fallback "Download failed ($base/$asset)."
+curl -fsSL -o "$tmp/SHA256SUMS" "$base/SHA256SUMS" || fail "Could not download SHA256SUMS to check the file."
+
+expected="$(grep " $asset\$" "$tmp/SHA256SUMS" | cut -d' ' -f1 || true)"
+[ -n "$expected" ] || fail "$asset is not listed in SHA256SUMS."
+if command -v sha256sum >/dev/null 2>&1; then actual="$(sha256sum "$tmp/$asset" | cut -d' ' -f1)"
+else actual="$(shasum -a 256 "$tmp/$asset" | cut -d' ' -f1)"; fi
+[ "$actual" = "$expected" ] || fail "Checksum mismatch for $asset: the download is damaged or was changed. Nothing was installed."
+ok "Checksum verified"
+
+tar -xzf "$tmp/$asset" -C "$tmp"
+[ -f "$tmp/hypeframe" ] || fail "The archive has no hypeframe binary."
+chmod 755 "$tmp/hypeframe"
+mkdir -p "$INSTALL_DIR"
+# copy next to the target, then rename in the same folder: atomic, and a running copy keeps working until it exits
+# (writing over a running binary would fail with "Text file busy")
+cp "$tmp/hypeframe" "$INSTALL_DIR/.hypeframe.new"
+chmod 755 "$INSTALL_DIR/.hypeframe.new"
+mv -f "$INSTALL_DIR/.hypeframe.new" "$INSTALL_DIR/hypeframe"
+installed="$("$INSTALL_DIR/hypeframe" --version 2>/dev/null)" || fail "The installed binary does not start on this system."
+ok "hypeframe $installed installed to $INSTALL_DIR"
+
+# ---- PATH
+on_path=0
+case ":$PATH:" in *":$INSTALL_DIR:"*) on_path=1 ;; esac
+if [ -n "${GITHUB_ACTIONS:-}" ] && [ -n "${GITHUB_PATH:-}" ]; then
+  echo "$INSTALL_DIR" >>"$GITHUB_PATH"
+  on_path=1
+fi
+if [ "$on_path" = 0 ] && [ -z "$NO_MODIFY_PATH" ]; then
+  shell_name="$(basename "${SHELL:-sh}")"
+  case "$shell_name" in
+    fish) profile="$HOME/.config/fish/config.fish"; line="fish_add_path $INSTALL_DIR" ;;
+    zsh) profile="${ZDOTDIR:-$HOME}/.zshrc"; line="export PATH=\"$INSTALL_DIR:\$PATH\"" ;;
+    bash)
+      if [ "$os" = darwin ]; then profile="$HOME/.bash_profile"; else profile="$HOME/.bashrc"; fi
+      line="export PATH=\"$INSTALL_DIR:\$PATH\"" ;;
+    *) profile="$HOME/.profile"; line="export PATH=\"$INSTALL_DIR:\$PATH\"" ;;
   esac
-  exit 1
+  mkdir -p "$(dirname "$profile")"
+  if ! grep -Fqs "$INSTALL_DIR" "$profile"; then
+    printf '\n# hypeframe\n%s\n' "$line" >>"$profile"
+    detail "Added $INSTALL_DIR to PATH in $profile"
+  fi
+  printf '\n  Open a new terminal, or run: %s%s%s\n' "$BOLD" "$line" "$NC"
 fi
 
-version="$(node -p 'process.versions.node')"
-major="${version%%.*}"
-rest="${version#*.}"
-minor="${rest%%.*}"
-if [ "$major" -lt 20 ] || { [ "$major" -eq 20 ] && [ "$minor" -lt 3 ]; }; then
-  fail "Node.js $version is too old. hypeframe needs 20.3 or newer (https://nodejs.org)."
-fi
-ok "Node.js $version"
-
-command -v npm >/dev/null 2>&1 || fail "npm was not found next to Node.js."
-
-info "Installing hypeframe with npm..."
-if ! npm install -g hypeframe@latest --no-fund --no-audit; then
-  warn "Global install failed. If npm needs root here, either fix the npm prefix"
-  printf '  %s(https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally)%s\n' "$MUTED" "$NC"
-  printf '  %sor run without installing: npx hypeframe%s\n' "$MUTED" "$NC"
-  exit 1
+other="$(command -v hypeframe 2>/dev/null || true)"
+if [ -n "$other" ] && [ "$other" != "$INSTALL_DIR/hypeframe" ] && [ "$on_path" = 1 ]; then
+  warn "Another hypeframe comes first on PATH: $other"
+  detail "Remove it (npm rm -g hypeframe) or put $INSTALL_DIR first."
 fi
 
-installed="$(hypeframe --version 2>/dev/null || true)"
-ok "hypeframe ${installed:-installed}"
 printf '\n  Run %shypeframe%s to open the menu, or %shypeframe start%s to start the engine.\n' "$BOLD" "$NC" "$BOLD" "$NC"
 printf '  %s✦ HypeFrame Web: https://hype-frame.com%s\n\n' "$VIOLET" "$NC"

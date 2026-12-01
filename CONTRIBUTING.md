@@ -47,5 +47,10 @@ Maintainers only: bump the version in `packages/hypeframe/package.json`, add the
 
 ```bash
 npm run release              # typecheck, test, build, npm publish --dry-run
-npm run release -- --publish # the real publish
+npm run release -- --publish # the real publish to npm
+git tag v<version> && git push origin v<version>
 ```
+
+The tag starts `.github/workflows/release.yml`: it builds the standalone binaries, publishes the GitHub Release with
+`SHA256SUMS` (which the installers download from), then installs it with `install` and `install.ps1` on Linux, macOS
+and Windows. The installers on hype-frame.com are copies of the two files in this repository.

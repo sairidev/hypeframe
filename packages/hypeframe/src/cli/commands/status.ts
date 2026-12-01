@@ -10,6 +10,7 @@ import { findChrome } from '../../render/chrome.js';
 import { t } from '../../ui/locale.js';
 import { color, icon } from '../../ui/theme.js';
 import { table } from '../../util/format.js';
+import { runtimeLabel } from '../../util/runtime.js';
 import type { Args } from '../args.js';
 import { readHistory } from './history.js';
 
@@ -26,7 +27,7 @@ export function statusRows(args?: Args): [string, string][] {
     [k('status.device'), `${s.name} ${color.muted(`(${osName()})`)}`],
     [k('status.render'), `${chrome ? 'Chrome' : color.muted(t('status.chromeLater'))} ${color.muted(icon.dot)} ${t('status.gpu')} ${s.gpu ? color.ok(t('status.on')) : color.muted(t('status.off'))}`],
     [k('status.recent'), recent.length ? t('status.recentCount', { n: recent.length }) : color.muted('-')],
-    [k('status.version'), `${VERSION} ${color.muted(icon.dot)} Node ${process.versions.node}`],
+    [k('status.version'), `${VERSION} ${color.muted(icon.dot)} ${runtimeLabel()}`],
   ];
 }
 

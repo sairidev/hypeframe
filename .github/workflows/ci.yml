@@ -35,3 +35,20 @@ jobs:
           node packages/hypeframe/bin/hypeframe.js help
           node packages/hypeframe/bin/hypeframe.js status
         shell: bash
+      - name: standalone binary for this runner
+        run: |
+          npx bun run script/build.ts --compile host
+          bin="$(ls dist/standalone/*/hypeframe dist/standalone/*/hypeframe.exe 2>/dev/null | head -1)"
+          test "$("$bin" --version)" = "$(node -p "require('./packages/hypeframe/package.json').version")"
+          "$bin" status
+        shell: bash
+      - name: installers parse
+        if: runner.os != 'Windows'
+        run: bash -n install
+      - name: installers parse (PowerShell)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD\install.ps1", [ref]$null, [ref]$errors) | Out-Null
+          if ($errors) { $errors; exit 1 }

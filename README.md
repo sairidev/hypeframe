@@ -11,7 +11,7 @@
 </p>
 
 ```bash
-npx hypeframe
+curl -fsSL https://hype-frame.com/install | bash
 ```
 
 > **Preview.** HypeFrame Web is opening in stages. The protocol and commands may still change before 1.0.
@@ -52,44 +52,48 @@ npx hypeframe
 
 ## Install
 
-| | |
-|---|---|
-| Node.js | 20.3 or newer ([download](https://nodejs.org)) |
-| System | Windows 10/11, macOS, Linux (x64 or arm64) |
-| Android | Through Termux (`pkg install nodejs`). Rendering needs Chromium; the HypeFrame app (APK) is the easier route. |
-| iPhone / iPad | Cannot run the engine. Use HypeFrame Web with "In this browser" rendering. |
-| Chrome | Uses the installed Chrome or Edge. Without one, Chrome for Testing is downloaded once (about 150 MB). |
-| RAM | 8 GB or more for 1080p video. 4 GB is enough for small videos. |
-
-Run it once without installing:
+**macOS and Linux**
 
 ```bash
-npx hypeframe
+curl -fsSL https://hype-frame.com/install | bash
 ```
 
-Or install it so `hypeframe` is always there (needed for **Start automatically**):
-
-```bash
-npm i -g hypeframe
-```
+**Windows** (PowerShell)
 
 ```powershell
-# Windows, with a check for Node.js first
-irm https://raw.githubusercontent.com/sairidev/hypeframe/main/install.ps1 | iex
+irm https://hype-frame.com/install.ps1 | iex
 ```
 
+The installer downloads a single `hypeframe` program from
+[GitHub Releases](https://github.com/sairidev/hypeframe/releases), checks it against `SHA256SUMS`, puts it in
+`~/.hypeframe/bin` and adds that folder to your `PATH`. **No Node.js needed.** Open a new terminal afterwards and type
+`hypeframe`. To pick a version: `HYPEFRAME_VERSION=0.3.0` (bash: `curl … | HYPEFRAME_VERSION=0.3.0 bash`). To update
+later: `hypeframe update`.
+
+**With Node.js** (20.3 or newer), the npm package works the same:
+
 ```bash
-# macOS / Linux, with a check for Node.js first
-curl -fsSL https://raw.githubusercontent.com/sairidev/hypeframe/main/install | bash
+npx hypeframe          # run once, nothing installed
+npm i -g hypeframe     # keep it installed
 ```
+
+| | |
+|---|---|
+| System | Windows 10/11 (x64; ARM64 through emulation), macOS (Apple Silicon or Intel), Linux x64 or arm64 (glibc or musl/Alpine) |
+| Android | Through Termux with Node.js (`pkg install nodejs`, then `npx hypeframe`); the installer switches to npm there. Rendering needs Chromium; the HypeFrame app (APK) is the easier route. |
+| iPhone / iPad | Cannot run the engine. Use HypeFrame Web with "In this browser" rendering. |
+| Chrome | Uses the installed Chrome or Edge. Without one, Chrome for Testing is downloaded once (about 150 MB). |
+| ffmpeg | Comes with the npm package. The standalone program downloads the same build once (about 28 MB) and checks its sha256. |
+| RAM | 8 GB or more for 1080p video. 4 GB is enough for small videos. |
+| Disk | About 120 MB for the program, plus Chrome and ffmpeg when they are downloaded. |
 
 ## Quick start
 
 1. Open [HypeFrame Web](https://hype-frame.com) and sign in with Google.
-2. On the machine that will do the work, open a terminal and run `hypeframe` (or `npx hypeframe`).
+2. On the machine that will do the work, [install](#install) hypeframe, open a new terminal and run `hypeframe`.
 
 ```
-  ◆ hypeframe v0.2.0
+  ◆ hypeframe v0.3.0
   local engine for HypeFrame Web
 
   Account    ▲ not connected
@@ -97,7 +101,7 @@ curl -fsSL https://raw.githubusercontent.com/sairidev/hypeframe/main/install | b
   Device     LAPTOP-RAFI (windows)
   Render     Chrome · GPU off
   24 hours   -
-  Version    0.2.0 · Node 22.15.0
+  Version    0.3.0 · Bun 1.4.4 (standalone)
 
 ◆  What would you like to do?
 │  ● Start the engine (connects your account first)
@@ -156,7 +160,7 @@ engine directly. Every menu item is also a command:
 | `hypeframe config` | Device name, GPU, language; interactive in a terminal |
 | `hypeframe clean` | Remove the downloaded Chrome, cached render pages, old logs and failed renders. Finished videos stay |
 | `hypeframe report` | Write a problem report (versions, settings, recent log) with tokens masked |
-| `hypeframe update` | `npm i -g hypeframe@latest` |
+| `hypeframe update` | Update to the latest version (runs the installer again, or `npm i -g hypeframe@latest` for an npm install) |
 
 | Option | Meaning |
 |---|---|
@@ -227,17 +231,21 @@ Found a vulnerability? See [SECURITY.md](SECURITY.md).
 
 ```
 ~/.hypeframe/
+├── bin/hypeframe      the standalone program (curl installer)
 ├── akun.json          device token (owner-readable only)
 ├── settings.json      name, GPU, language, addresses
 ├── mesin.kunci        one engine per folder
 ├── log/hypeframe.log  plain-text log, tokens masked (rotated at 1 MB)
 ├── cache/
 │   ├── chrome/        Chrome for Testing (when downloaded)
+│   ├── ffmpeg/        ffmpeg for the standalone program (checked download)
 │   └── halaman/<ver>/ render page from HypeFrame Web (last 2 versions)
 └── kerja/render/      render jobs and results (removed automatically)
 ```
 
-To remove everything: press **Disconnect** on the web, then delete `~/.hypeframe`.
+To remove everything: press **Disconnect** on the web, run `hypeframe autostart off`, delete `~/.hypeframe` and remove
+the `# hypeframe` line the installer added to your shell profile (Windows: the `.hypeframe\bin` entry in the user
+`PATH`). An npm install goes with `npm rm -g hypeframe`.
 
 ## Troubleshooting
 
@@ -245,7 +253,8 @@ Start with `hypeframe doctor`: it checks everything the engine needs and says wh
 
 | Symptom | Cause and fix |
 |---|---|
-| `npx` not found | Node.js is missing or too old. Install Node.js 20.3+ |
+| `hypeframe` not found right after installing | Open a new terminal so it picks up the new `PATH` |
+| `npx` not found | Node.js is missing or too old. Use the curl/PowerShell installer instead, or install Node.js 20.3+ |
 | "Gateway unreachable. Retrying..." | Internet or server trouble. The engine keeps retrying |
 | "The code expired" | Codes last 10 minutes. Run `hypeframe` again |
 | "This account already has 5 devices" | Disconnect one under **My devices** |
@@ -262,7 +271,8 @@ Still stuck? Run `hypeframe report` and send the file to the HypeFrame team.
 ## Development
 
 This repository is a small monorepo in the style of [OpenCode](https://opencode.ai): TypeScript, Bun for
-tooling, and a package that runs on plain Node.js.
+tooling, an npm package that runs on plain Node.js, and standalone binaries (Bun runtime with the code built in) for
+the curl installer.
 
 ```
 packages/
@@ -272,15 +282,16 @@ packages/
 │   │   ├── index.ts      arguments → command or menu
 │   │   ├── cli/          menu.ts, args.ts, commands/*.ts
 │   │   ├── engine/       pairing.ts, connection.ts, handler.ts
-│   │   ├── render/       service.ts, job.ts, chrome.ts, page.ts
+│   │   ├── render/       service.ts, job.ts, chrome.ts, page.ts, ffmpeg.ts
 │   │   ├── config/       paths, account, lock, settings, version
 │   │   ├── ui/           theme (colors), log, banner, locale (id/en)
-│   │   └── util/         open, format
+│   │   └── util/         open, format, runtime
 │   └── test/             node:test suites (run through tsx)
 └── protocol/             message shapes, close codes, ticket format, error texts shared with the web
-script/build.ts           Bun.build → packages/hypeframe/dist/index.js
+script/build.ts           npm bundle, or --compile <targets> for standalone binaries + archives
 script/release.ts         typecheck, test, build, npm publish (dry run unless --publish)
-install, install.ps1      installers
+install, install.ps1      the installers served at hype-frame.com/install and /install.ps1
+.github/workflows/        ci.yml (every push), release.yml (tag v*: binaries, GitHub Release, installer test)
 ```
 
 ```bash
@@ -290,7 +301,11 @@ npm run typecheck
 npm test                    # unit tests + the render service with a fake renderer
 HF_TEST_CHROME=1 npm test   # plus a real render in Chrome (needs HF_DIST_RENDER=<dist-render folder>)
 npm run build               # Bun bundles src into dist (bun comes as a dev dependency)
+npx bun run script/build.ts --compile host   # standalone binary for this machine in dist/standalone/
 ```
+
+Binary targets: `linux-x64`, `linux-x64-baseline` (CPUs without AVX2), `linux-arm64`, `linux-x64-musl`,
+`linux-arm64-musl`, `darwin-x64`, `darwin-arm64`, `windows-x64`, `windows-x64-baseline`.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
 
@@ -329,7 +344,8 @@ A package holds `klip.json` (`{klip}`) or `proyek.json` (`{proyek, setelan}`), p
 |---|---|
 | `ws`, `yauzl`, `picocolors`, `@clack/prompts` | MIT |
 | `puppeteer-core`, `@puppeteer/browsers` | Apache-2.0 |
-| `ffmpeg-static` | GPL-3.0-or-later (the package and the ffmpeg binary it downloads) |
+| `ffmpeg-static` | GPL-3.0-or-later (the package and the ffmpeg binary it downloads; the standalone program downloads the same ffmpeg build) |
 
+The standalone program also contains the [Bun](https://bun.sh) runtime (MIT; it includes JavaScriptCore, LGPL-2.1).
 Chrome for Testing is downloaded from Google under Google's terms. The HypeFrame render page (including Remotion and
 GSAP) is **not** in this package; it is fetched from HypeFrame Web when used and follows its own licenses.

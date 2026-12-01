@@ -3,6 +3,21 @@
 All notable changes to the `hypeframe` npm package. Versions follow [semver](https://semver.org); before 1.0 a minor
 version may change commands.
 
+## 0.3.0 — 2026-12-01
+
+### Added
+
+- One-line install without Node.js, like OpenCode: `curl -fsSL https://hype-frame.com/install | bash` (macOS, Linux)
+  and `irm https://hype-frame.com/install.ps1 | iex` (Windows). The installer downloads a standalone `hypeframe`
+  program from GitHub Releases, checks it against `SHA256SUMS`, installs it to `~/.hypeframe/bin` and adds it to `PATH`.
+  It picks the right build for the CPU (AVX2 or baseline) and for Alpine (musl), and falls back to npm on Android.
+- Standalone binaries for Linux (x64, arm64, musl, baseline), macOS (Apple Silicon, Intel) and Windows (x64, baseline),
+  built and published by the `release` workflow, which then installs them with the real installers on all three
+  systems.
+- The standalone program downloads ffmpeg once (the same ffmpeg-static b6.0 build the npm package uses) and refuses it
+  unless its sha256 matches the pinned value.
+- `hypeframe update` runs the installer again for the standalone program; `status` and `doctor` show the runtime.
+
 ## 0.2.0 — 2026-12-01
 
 ### Added

@@ -11,7 +11,7 @@
 </p>
 
 ```bash
-npx hypeframe
+curl -fsSL https://hype-frame.com/install | bash
 ```
 
 > **Pratinjau.** HypeFrame Web sedang dibuka bertahap. Protokol dan perintah masih bisa berubah sebelum versi 1.0.
@@ -52,45 +52,47 @@ npx hypeframe
 
 ## Pasang
 
-| | |
-|---|---|
-| Node.js | 20.3 atau lebih baru ([unduh](https://nodejs.org/id/download)) |
-| Sistem | Windows 10/11, macOS, Linux (x64 atau arm64) |
-| Android | Lewat Termux (`pkg install nodejs`). Render butuh Chromium; aplikasi HypeFrame (APK) lebih mudah. |
-| iPhone / iPad | Tidak bisa menjalankan mesin. Pakai HypeFrame Web dengan render "Di browser ini". |
-| Chrome | Memakai Chrome atau Edge yang sudah terpasang. Kalau tidak ada, Chrome for Testing diunduh sekali (± 150 MB). |
-| RAM | 8 GB atau lebih untuk video 1080p. 4 GB cukup untuk video kecil. |
-
-Jalankan sekali tanpa memasang:
+**macOS dan Linux**
 
 ```bash
-npx hypeframe
+curl -fsSL https://hype-frame.com/install | bash
 ```
 
-Atau pasang supaya perintah `hypeframe` selalu ada (dibutuhkan untuk **Nyala otomatis**):
-
-```bash
-npm i -g hypeframe
-```
+**Windows** (PowerShell)
 
 ```powershell
-# Windows, sekaligus memeriksa Node.js
-irm https://raw.githubusercontent.com/sairidev/hypeframe/main/install.ps1 | iex
+irm https://hype-frame.com/install.ps1 | iex
 ```
 
+Pemasang mengunduh satu program `hypeframe` dari [GitHub Releases](https://github.com/sairidev/hypeframe/releases),
+mencocokkannya dengan `SHA256SUMS`, menaruhnya di `~/.hypeframe/bin`, lalu menambahkan folder itu ke `PATH`.
+**Tidak perlu Node.js.** Setelah itu buka terminal baru dan ketik `hypeframe`. Untuk versi tertentu:
+`HYPEFRAME_VERSION=0.3.0` (bash: `curl … | HYPEFRAME_VERSION=0.3.0 bash`). Untuk memperbarui: `hypeframe update`.
+
+**Dengan Node.js** (20.3 atau lebih baru), paket npm-nya sama saja:
+
 ```bash
-# macOS / Linux, sekaligus memeriksa Node.js
-curl -fsSL https://raw.githubusercontent.com/sairidev/hypeframe/main/install | bash
+npx hypeframe          # jalankan sekali, tanpa memasang
+npm i -g hypeframe     # pasang tetap
 ```
+
+| | |
+|---|---|
+| Sistem | Windows 10/11 (x64; ARM64 lewat emulasi), macOS (Apple Silicon atau Intel), Linux x64 atau arm64 (glibc atau musl/Alpine) |
+| Android | Lewat Termux dengan Node.js (`pkg install nodejs`, lalu `npx hypeframe`); pemasang otomatis beralih ke npm di sana. Render butuh Chromium; aplikasi HypeFrame (APK) lebih mudah. |
+| iPhone / iPad | Tidak bisa menjalankan mesin. Pakai HypeFrame Web dengan render "Di browser ini". |
+| Chrome | Memakai Chrome atau Edge yang sudah terpasang. Kalau tidak ada, Chrome for Testing diunduh sekali (± 150 MB). |
+| ffmpeg | Ikut di paket npm. Program tunggal mengunduh ffmpeg yang sama sekali saja (± 28 MB) dan memeriksa sha256-nya. |
+| RAM | 8 GB atau lebih untuk video 1080p. 4 GB cukup untuk video kecil. |
+| Disk | ± 120 MB untuk program, ditambah Chrome dan ffmpeg bila diunduh. |
 
 ## Mulai cepat
 
 1. Buka [HypeFrame Web](https://hype-frame.com) lalu masuk dengan akun Google.
-2. Di perangkat yang akan bekerja, buka terminal (Windows: PowerShell) lalu jalankan `hypeframe` (atau
-   `npx hypeframe`).
+2. Di perangkat yang akan bekerja, [pasang](#pasang) hypeframe, buka terminal baru, lalu jalankan `hypeframe`.
 
 ```
-  ◆ hypeframe v0.2.0
+  ◆ hypeframe v0.3.0
   mesin lokal untuk HypeFrame Web
 
   Akun       ▲ belum tersambung
@@ -98,7 +100,7 @@ curl -fsSL https://raw.githubusercontent.com/sairidev/hypeframe/main/install | b
   Perangkat  LAPTOP-RAFI (windows)
   Render     Chrome · GPU mati
   24 jam     -
-  Versi      0.2.0 · Node 22.15.0
+  Versi      0.3.0 · Bun 1.4.4 (standalone)
 
 ◆  Mau apa?
 │  ● Nyalakan mesin (sambungkan akun dulu)
@@ -157,7 +159,7 @@ menyala. Setiap pilihan menu juga ada sebagai perintah:
 | `hypeframe config` | Nama perangkat, GPU, bahasa; interaktif di terminal |
 | `hypeframe clean` | Hapus Chrome unduhan, cache halaman render, log lama, dan render yang gagal. Video yang sudah jadi tetap disimpan |
 | `hypeframe report` | Buat laporan masalah (versi, pengaturan, log terbaru) dengan token disamarkan |
-| `hypeframe update` | `npm i -g hypeframe@latest` |
+| `hypeframe update` | Perbarui ke versi terbaru (menjalankan pemasang lagi, atau `npm i -g hypeframe@latest` untuk pemasangan npm) |
 
 | Pilihan | Arti |
 |---|---|
@@ -228,17 +230,19 @@ Menemukan celah keamanan? Lihat [SECURITY.md](SECURITY.md).
 
 ```
 ~/.hypeframe/
+├── bin/hypeframe      program tunggal (pemasang curl)
 ├── akun.json          token perangkat (hanya dibaca pemilik)
 ├── settings.json      nama, GPU, bahasa, alamat
 ├── mesin.kunci        satu mesin per folder
 ├── log/hypeframe.log  log teks biasa, token disamarkan (diputar tiap 1 MB)
 ├── cache/
 │   ├── chrome/        Chrome for Testing (bila diunduh)
+│   ├── ffmpeg/        ffmpeg untuk program tunggal (unduhan terverifikasi)
 │   └── halaman/<ver>/ halaman render dari HypeFrame Web (2 versi terakhir)
 └── kerja/render/      tugas render dan hasilnya (dihapus otomatis)
 ```
 
-Untuk menghapus semuanya: tekan **Putuskan** di web, lalu hapus folder `~/.hypeframe`.
+Untuk menghapus semuanya: tekan **Putuskan** di web, jalankan `hypeframe autostart off`, hapus folder `~/.hypeframe`, lalu hapus baris `# hypeframe` yang ditambahkan pemasang di profil shell (Windows: entri `.hypeframe\bin` di `PATH` pengguna). Pemasangan npm dihapus dengan `npm rm -g hypeframe`.
 
 ## Memecahkan masalah
 
@@ -246,7 +250,8 @@ Mulai dengan `hypeframe doctor`: semua kebutuhan mesin diperiksa, dan yang mengh
 
 | Gejala | Penyebab dan cara mengatasi |
 |---|---|
-| `npx` tidak dikenal | Node.js belum terpasang atau terlalu lama. Pasang Node.js 20.3+ |
+| `hypeframe` tidak dikenal tepat setelah dipasang | Buka terminal baru supaya `PATH` yang baru terbaca |
+| `npx` tidak dikenal | Node.js belum terpasang atau terlalu lama. Pakai pemasang curl/PowerShell, atau pasang Node.js 20.3+ |
 | "Gateway tidak terjangkau. Mencoba lagi..." | Internet atau server bermasalah. Mesin terus mencoba sendiri |
 | "Kode sudah kedaluwarsa" | Kode berlaku 10 menit. Jalankan `hypeframe` lagi |
 | "Akun ini sudah punya 5 perangkat" | Putuskan satu perangkat di **Perangkat saya** |
@@ -278,7 +283,7 @@ npm run build
 
 [MIT](LICENSE) untuk kode di repo ini. Paket yang ikut terpasang membawa lisensinya sendiri: `ws`, `yauzl`,
 `picocolors`, `@clack/prompts` (MIT); `puppeteer-core`, `@puppeteer/browsers` (Apache-2.0); `ffmpeg-static`
-(GPL-3.0-or-later, termasuk biner ffmpeg yang diunduhnya).
+(GPL-3.0-or-later, termasuk biner ffmpeg yang diunduhnya; program tunggal mengunduh ffmpeg yang sama). Program tunggal juga berisi runtime [Bun](https://bun.sh) (MIT; berisi JavaScriptCore, LGPL-2.1).
 
 Chrome for Testing diunduh dari Google dengan ketentuan Google. Halaman render HypeFrame (termasuk Remotion dan GSAP)
 **tidak** ada di paket ini; halaman itu diambil dari HypeFrame Web saat dipakai dan mengikuti lisensinya masing-masing.

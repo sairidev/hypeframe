@@ -1,7 +1,6 @@
 // `hypeframe start`: pair when needed, connect to the gateway, run the local render service, prepare Chrome in the
 // background. Runs until Ctrl+C (or the device is disconnected on the web).
 import crypto from 'node:crypto';
-import ffmpegPath from 'ffmpeg-static';
 import { EngineError } from '../../../../protocol/src/index.js';
 import { readAccount, saveAccount, maskEmail } from '../../config/account.js';
 import { AlreadyRunning, singleInstance } from '../../config/lock.js';
@@ -12,6 +11,7 @@ import { Connection } from '../../engine/connection.js';
 import { createHandler } from '../../engine/handler.js';
 import { pair } from '../../engine/pairing.js';
 import { checkChrome, prepareChrome } from '../../render/chrome.js';
+import { prepareFfmpeg } from '../../render/ffmpeg.js';
 import { createJobRunner, type JobRunner } from '../../render/job.js';
 import { createPage } from '../../render/page.js';
 import { createRenderService, type JobRecord } from '../../render/service.js';
@@ -136,12 +136,15 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
   };
   async function prepareRender() {
     try {
-      if (!ffmpegPath) throw new Error(t('doctor.noFfmpeg'));
+      const ffmpeg = await prepareFfmpeg(cache, (percent) => {
+        if (percent === 0) log.info(t('render.downloadingFfmpeg'));
+        else log.detail(`ffmpeg ${percent}%`);
+      });
       const chrome = await prepareChrome(cache, chromeProgress);
       const info = await checkChrome(chrome, { gpu: s.gpu });
       if (!info.avc) throw new Error(t('render.noH264', { chrome: info.version }));
       await page.prepare();
-      runner = createJobRunner({ chrome, ffmpeg: ffmpegPath as unknown as string, page, gpu: s.gpu, transparent: info.transparent, note: (m) => log.detail(m) });
+      runner = createJobRunner({ chrome, ffmpeg, page, gpu: s.gpu, transparent: info.transparent, note: (m) => log.detail(m) });
       runner.setPort(service.port);
       Object.assign(capabilities, { render: true, chrome: info.version, transparan: info.transparent });
       conn.setInfo({ kemampuan: capabilities });
