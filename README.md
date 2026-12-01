@@ -1,10 +1,10 @@
-# HypeFrame Mesin
+# hypeframe
 
 Mesin di perangkat untuk **HypeFrame Web**. Klip dari kode, render video, dan (segera) asisten AI berjalan di
 komputer kamu sendiri. Web HypeFrame hanya menjadi tampilannya.
 
 ```bash
-npx hypeframe-mesin
+npx hypeframe
 ```
 
 > **Status: pratinjau.** HypeFrame Web sedang dibuka bertahap. Protokol dan perintah di bawah bisa berubah sebelum
@@ -28,13 +28,13 @@ npx hypeframe-mesin
 
 ```
  Browser kamu (HP / PC)                Server HypeFrame                    Perangkat kamu
-â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”     â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”     â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
-â”‚ HypeFrame Web            â”‚â—„â”€â”€â”€â–ºâ”‚ Gateway                  â”‚â—„â”€â”€â”€â”€â”‚ hypeframe-mesin              â”‚
-â”‚ editor, pratinjau,       â”‚ WS  â”‚ akun, daftar perangkat,  â”‚ WS  â”‚ (menghubungi gateway lebih   â”‚
-â”‚ project tersimpan di     â”‚     â”‚ meneruskan pesan kendali â”‚     â”‚  dulu, tanpa membuka port)   â”‚
-â”‚ browser                  â”‚     â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜     â”‚ Chrome tanpa layar + ffmpeg  â”‚
-â”‚                          â”‚â—„â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ http://127.0.0.1 â”€â”€â”€â”€â”€â”€â”€â”€â”€â”‚ layanan render lokal         â”‚
-â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜   berkas project dan hasil render    â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
+┌──────────────────────────┐     ┌──────────────────────────┐     ┌──────────────────────────────┐
+│ HypeFrame Web            │◄───►│ Gateway                  │◄────│ hypeframe (mesin lokal)      │
+│ editor, pratinjau,       │ WS  │ akun, daftar perangkat,  │ WS  │ (menghubungi gateway lebih   │
+│ project tersimpan di     │     │ meneruskan pesan kendali │     │  dulu, tanpa membuka port)   │
+│ browser                  │     └──────────────────────────┘     │ Chrome tanpa layar + ffmpeg  │
+│                          │◄────────── http://127.0.0.1 ─────────│ layanan render lokal         │
+└──────────────────────────┘   berkas project dan hasil render    └──────────────────────────────┘
                                langsung, tidak lewat server
 ```
 
@@ -55,7 +55,7 @@ npx hypeframe-mesin
 | Sistem | Windows 10/11, macOS, Linux (x64 atau arm64) |
 | Android | Lewat Termux (`pkg install nodejs`). Asisten bisa jalan; render hanya bila Chromium tersedia. Untuk Android, aplikasi HypeFrame (APK) tetap cara termudah. |
 | iPhone / iPad | Tidak bisa menjalankan mesin. Pakai HypeFrame Web dengan render "Di browser ini". |
-| Chrome | Memakai Chrome atau Edge yang sudah terpasang. Kalau tidak ada, Chrome for Testing diunduh sekali (Â± 150 MB). |
+| Chrome | Memakai Chrome atau Edge yang sudah terpasang. Kalau tidak ada, Chrome for Testing diunduh sekali (± 150 MB). |
 | RAM | Disarankan 8 GB atau lebih untuk video 1080p. 4 GB cukup untuk video kecil. |
 
 ## Mulai cepat
@@ -64,7 +64,7 @@ npx hypeframe-mesin
 2. Di komputer yang akan dipakai, buka Terminal (Windows: PowerShell) dan jalankan:
 
    ```bash
-   npx hypeframe-mesin
+   npx hypeframe
    ```
 
 3. Mesin menampilkan kode dan tautan, lalu mencoba membuka browser:
@@ -83,15 +83,15 @@ npx hypeframe-mesin
    Render siap (Chrome 131.0.6778.86).
    ```
 
-Biarkan jendela itu terbuka. Di HypeFrame Web, pojok layar menampilkan **"Mesin: LAPTOP-RAFI Â· tersambung"**.
+Biarkan jendela itu terbuka. Di HypeFrame Web, pojok layar menampilkan **"Mesin: LAPTOP-RAFI · tersambung"**.
 
-Lain kali cukup jalankan `npx hypeframe-mesin` lagi. Perangkat yang sudah tersambung tidak perlu kode baru.
+Lain kali cukup jalankan `npx hypeframe` lagi. Perangkat yang sudah tersambung tidak perlu kode baru.
 
 ## Pilihan perintah
 
 ```
-npx hypeframe-mesin [--nama NAMA] [--gpu] [--tanpa-browser] [--gateway URL] [--web URL]
-npx hypeframe-mesin keluar
+npx hypeframe [--nama NAMA] [--gpu] [--tanpa-browser] [--gateway URL] [--web URL]
+npx hypeframe logout
 ```
 
 | Pilihan | Arti |
@@ -101,7 +101,7 @@ npx hypeframe-mesin keluar
 | `--tanpa-browser` | Tidak membuka browser saat menyambungkan. Tautannya tetap dicetak. Berguna untuk server tanpa layar. |
 | `--gateway URL` | Alamat gateway (bawaan `https://api.sairipedia.com`). |
 | `--web URL` | Alamat HypeFrame Web (bawaan `https://hype-frame.com`). Halaman render diambil dari sini, dan hanya alamat ini yang boleh memakai layanan render lokal. |
-| `keluar` | Menghapus token perangkat dari komputer ini. Untuk memutus dari sisi akun, pakai **Putuskan** di web. |
+| `logout` (atau `keluar`) | Menghapus token perangkat dari komputer ini. Untuk memutus dari sisi akun, pakai **Putuskan** di web. |
 
 Variabel lingkungan:
 
@@ -109,7 +109,7 @@ Variabel lingkungan:
 |---|---|
 | `HYPEFRAME_GATEWAY_URL` | Sama dengan `--gateway`. |
 | `HYPEFRAME_WEB_URL` | Sama dengan `--web`. |
-| `HYPEFRAME_MESIN_DIR` | Folder data (bawaan `~/.hypeframe-mesin`). |
+| `HYPEFRAME_DIR` | Folder data (bawaan `~/.hypeframe`). |
 | `HYPEFRAME_CHROME` | Jalur Chrome tertentu, menggantikan pencarian otomatis. |
 
 Satu folder data hanya bisa dipakai satu mesin sekaligus. Menjalankan dua kali menghasilkan pesan "Mesin sudah
@@ -117,7 +117,7 @@ berjalan di terminal lain."
 
 ## Mengelola perangkat
 
-Halaman **Setelan â†’ Perangkat saya** di HypeFrame Web menampilkan untuk setiap perangkat:
+Halaman **Setelan → Perangkat saya** di HypeFrame Web menampilkan untuk setiap perangkat:
 
 - nama;
 - sistem operasi;
@@ -138,7 +138,7 @@ Batasan:
 - Mesin yang versinya terlalu lama ditandai **Perlu diperbarui**. Perbarui dengan:
 
   ```bash
-  npx hypeframe-mesin@latest
+  npx hypeframe@latest
   ```
 
 ## Render
@@ -181,7 +181,7 @@ Batasan:
 - Kode di klip tidak bisa mengirim data keluar.
 
 **Token perangkat**
-- Token (`hfm_â€¦`) tersimpan di `~/.hypeframe-mesin/akun.json`, hanya bisa dibaca pemilik.
+- Token (`hfm_…`) tersimpan di `~/.hypeframe/akun.json`, hanya bisa dibaca pemilik.
 - Token tidak pernah dicetak.
 - Gateway hanya menyimpan sidiknya (sha256).
 
@@ -196,19 +196,19 @@ Batasan:
 ## Folder data
 
 ```
-~/.hypeframe-mesin/
-â”œâ”€â”€ akun.json          token perangkat (hanya dibaca pemilik)
-â”œâ”€â”€ mesin.kunci        penanda satu mesin per folder
-â”œâ”€â”€ cache/
-â”‚   â”œâ”€â”€ chrome/        Chrome for Testing (bila diunduh)
-â”‚   â””â”€â”€ halaman/<versi>/  halaman render dari HypeFrame Web (2 versi terakhir)
-â””â”€â”€ kerja/render/      tugas render dan hasilnya (dihapus otomatis)
+~/.hypeframe/
+├── akun.json          token perangkat (hanya dibaca pemilik)
+├── mesin.kunci        penanda satu mesin per folder
+├── cache/
+│   ├── chrome/        Chrome for Testing (bila diunduh)
+│   └── halaman/<versi>/  halaman render dari HypeFrame Web (2 versi terakhir)
+└── kerja/render/      tugas render dan hasilnya (dihapus otomatis)
 ```
 
 Untuk menghapus semuanya:
 
 1. tekan **Putuskan** di web;
-2. hapus folder `~/.hypeframe-mesin`.
+2. hapus folder `~/.hypeframe`.
 
 ## Memecahkan masalah
 
@@ -216,20 +216,20 @@ Untuk menghapus semuanya:
 |---|---|
 | `npx` tidak dikenal | Node.js belum terpasang atau terlalu lama. Pasang Node.js 20.3+. |
 | "Gateway tidak terjangkau. Mencoba lagi..." | Internet atau server sedang bermasalah. Mesin mencoba lagi sendiri. |
-| "Kode sudah kedaluwarsa" | Kode berlaku 10 menit. Jalankan lagi `npx hypeframe-mesin`. |
+| "Kode sudah kedaluwarsa" | Kode berlaku 10 menit. Jalankan lagi `npx hypeframe`. |
 | "Akun ini sudah punya 5 perangkat" | Putuskan satu perangkat di **Perangkat saya**. |
 | Penanda di web "terputus" | Jendela mesin tertutup, komputer tidur, atau internet putus. Jalankan lagi; mesin juga menyambung ulang sendiri. |
-| "Render di mesin ini belum bisa: â€¦" | Chrome atau halaman render belum siap. Mesin mencoba lagi tiap 10 menit. Periksa internet, atau atur `HYPEFRAME_CHROME`. |
+| "Render di mesin ini belum bisa: …" | Chrome atau halaman render belum siap. Mesin mencoba lagi tiap 10 menit. Periksa internet, atau atur `HYPEFRAME_CHROME`. |
 | Web: "mesin tidak bisa dijangkau dari browser ini" | Web dibuka di perangkat lain, atau izin "akses jaringan lokal" ditolak. Buka web di perangkat yang sama dengan mesin dan izinkan aksesnya. Video tetap dibuat di browser. |
 | "Klip transparan belum bisa dibuat di mesin ini" | Chrome perangkat ini tidak punya VP9 alpha. Klip transparan dibuat di server atau browser. |
-| "Versi mesin ini terlalu lama" | Jalankan `npx hypeframe-mesin@latest`. |
+| "Versi mesin ini terlalu lama" | Jalankan `npx hypeframe@latest`. |
 | "Mesin ini sudah tersambung dari jendela atau komputer lain" | Token yang sama dipakai di tempat lain. Tutup salah satunya. |
 | Render 1080p gagal "Encoding error." | Memori perangkat tidak cukup. Tutup aplikasi lain, atau pilih kualitas **Hemat**. |
 
 ## Untuk pengembang
 
 ```
-bin/hypeframe-mesin.js    CLI: pairing, sambungan, layanan render, persiapan Chrome
+bin/hypeframe.js    CLI: pairing, sambungan, layanan render, persiapan Chrome
 src/konfig.js             folder data, akun lokal, kunci satu-instans
 src/pasang.js             pairing kode (seperti `gh auth login`)
 src/sambungan.js          WebSocket ke gateway, sambung ulang, kode tutup 4011/4012/4002
@@ -247,10 +247,10 @@ uji/                      uji node:test
 
 | Arah | Pesan |
 |---|---|
-| mesin â†’ gateway | `{t:'halo', token, protokol:1, versi, os, nama, kemampuan:{render, chrome, transparan}, portLokal}` |
-| gateway â†’ mesin | `{t:'ok', id}` atau tutup `4001` (halo tidak valid), `4011` (token dicabut), `4012` (protokol lain), `4002` (digantikan) |
-| gateway â†’ mesin | `{t:'perintah', dari, id, jenis, ...}` |
-| mesin â†’ gateway | `{t:'balas', ke: dari, id, ok, ...}` (hanya ke tab yang meminta) / `{t:'kabar', jenis, ...}` (ke semua tab akun) |
+| mesin → gateway | `{t:'halo', token, protokol:1, versi, os, nama, kemampuan:{render, chrome, transparan}, portLokal}` |
+| gateway → mesin | `{t:'ok', id}` atau tutup `4001` (halo tidak valid), `4011` (token dicabut), `4012` (protokol lain), `4002` (digantikan) |
+| gateway → mesin | `{t:'perintah', dari, id, jenis, ...}` |
+| mesin → gateway | `{t:'balas', ke: dari, id, ok, ...}` (hanya ke tab yang meminta) / `{t:'kabar', jenis, ...}` (ke semua tab akun) |
 
 - Pesan paling besar 256 KB.
 - Mesin mengirim paling banyak 300 pesan per menit.

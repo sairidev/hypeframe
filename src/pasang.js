@@ -69,6 +69,6 @@ export async function pasangkan({ gateway, web, nama, os, versi, cetak, bukaBrow
       continue; // jaringan putus sebentar
     }
     if (r.kode === 200 && typeof r.isi.token === 'string') return { token: r.isi.token, id: String(r.isi.id || ''), email: String(r.isi.email || '') };
-    if (r.kode === 410) throw new Error('Kode sudah kedaluwarsa. Jalankan lagi hypeframe-mesin.');
+    if (r.kode === 410) throw new Error('Kode sudah kedaluwarsa. Jalankan lagi: npx hypeframe');
   }
 }

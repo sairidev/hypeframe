@@ -37,7 +37,7 @@ test('pairing: kode dicetak, menunggu persetujuan, lalu token diterima tanpa per
 
 test('pairing: kode kedaluwarsa (410) -> galat yang jelas', async () => {
   const g = await gatewayTiruan([[202, { status: 'menunggu' }], [410, { error: 'kedaluwarsa' }]]);
-  await assert.rejects(pasangkan({ gateway: g.url, web: 'https://hf.contoh.id', nama: 'PC', os: 'linux', versi: '0.1.0', cetak: () => undefined, bukaBrowser: () => undefined, jeda: 10 }), { message: 'Kode sudah kedaluwarsa. Jalankan lagi hypeframe-mesin.' });
+  await assert.rejects(pasangkan({ gateway: g.url, web: 'https://hf.contoh.id', nama: 'PC', os: 'linux', versi: '0.1.0', cetak: () => undefined, bukaBrowser: () => undefined, jeda: 10 }), { message: 'Kode sudah kedaluwarsa. Jalankan lagi: npx hypeframe' });
   g.srv.close();
 });
 

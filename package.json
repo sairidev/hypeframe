@@ -1,5 +1,5 @@
 {
-  "name": "hypeframe-mesin",
+  "name": "hypeframe",
   "version": "0.1.0",
   "description": "Mesin di perangkat untuk HypeFrame Web: render video dan agen AI berjalan di komputer kamu sendiri, tampilannya di web.",
   "keywords": [
@@ -10,18 +10,18 @@
     "chrome-headless",
     "local-runner"
   ],
-  "homepage": "https://github.com/sairidev/hypeframe-mesin#readme",
+  "homepage": "https://github.com/sairidev/hypeframe#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/sairidev/hypeframe-mesin.git"
+    "url": "git+https://github.com/sairidev/hypeframe.git"
   },
   "bugs": {
-    "url": "https://github.com/sairidev/hypeframe-mesin/issues"
+    "url": "https://github.com/sairidev/hypeframe/issues"
   },
   "author": "SairiDev",
   "type": "module",
   "bin": {
-    "hypeframe-mesin": "bin/hypeframe-mesin.js"
+    "hypeframe": "bin/hypeframe.js"
   },
   "files": [
     "bin",

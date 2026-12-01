@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// hypeframe-mesin: mesin di perangkat untuk HypeFrame Web. Render video dan agen AI berjalan di perangkat ini;
+// hypeframe: mesin di perangkat untuk HypeFrame Web. Render video dan agen AI berjalan di perangkat ini;
 // tampilannya di web. Pakai:
-//   npx hypeframe-mesin [--gateway URL] [--web URL] [--nama NAMA] [--tanpa-browser] [--gpu]
+//   npx hypeframe [--gateway URL] [--web URL] [--nama NAMA] [--tanpa-browser] [--gpu]
 //   --gpu: render memakai GPU perangkat (lebih cepat); bawaan SwiftShader seperti server render, hasilnya sama
-//   npx hypeframe-mesin keluar        lepaskan perangkat ini dari akun (token lokal dihapus)
+//   npx hypeframe logout          lepaskan perangkat ini dari akun (token lokal dihapus)
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import os from 'node:os';
@@ -40,9 +40,9 @@ function bukaBrowser(url) {
 }
 
 async function utama() {
-  if (arg[0] === 'keluar') {
+  if (arg[0] === 'logout' || arg[0] === 'keluar') {
     hapusAkun();
-    return cetak('Perangkat ini sudah dilepas dari akun. Jalankan lagi hypeframe-mesin untuk menyambungkan ulang.');
+    return cetak('Perangkat ini sudah dilepas dari akun. Jalankan lagi npx hypeframe untuk menyambungkan ulang.');
   }
   try {
     kunciTunggal();
@@ -94,7 +94,7 @@ async function utama() {
     process.exit(0);
   });
   s.on('berhenti', (alasan) => {
-    console.error(alasan === 'protokol' ? 'Versi mesin ini terlalu lama. Jalankan: npx hypeframe-mesin@latest' : 'Mesin ini sudah tersambung dari jendela atau komputer lain dengan akun yang sama, jadi yang ini berhenti.');
+    console.error(alasan === 'protokol' ? 'Versi mesin ini terlalu lama. Jalankan: npx hypeframe@latest' : 'Mesin ini sudah tersambung dari jendela atau komputer lain dengan akun yang sama, jadi yang ini berhenti.');
     process.exit(1);
   });
   s.mulai();

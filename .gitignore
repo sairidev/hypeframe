@@ -3,4 +3,4 @@ node_modules/
 .DS_Store
 Thumbs.db
 # folder data uji (HYPEFRAME_MESIN_DIR) bila dibuat di dalam repo
-.hypeframe-mesin/
+.hypeframe/

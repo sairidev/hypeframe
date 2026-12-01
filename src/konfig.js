@@ -1,4 +1,4 @@
-// Folder data mesin (~/.hypeframe-mesin, bisa diganti lewat HYPEFRAME_MESIN_DIR): akun.json (token perangkat, hanya
+// Folder data mesin (~/.hypeframe, bisa diganti lewat HYPEFRAME_DIR; nama lama HYPEFRAME_MESIN_DIR tetap diterima): akun.json (token perangkat, hanya
 // dibaca pemilik), mesin.kunci (satu mesin per folder data), cache Chrome dan halaman render, folder kerja.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,7 +10,7 @@ export const VERSI = process.env.HF_MESIN_VERSI || PAKET.version;
 export const PROTOKOL = 1;
 
 export function folderData() {
-  const d = process.env.HYPEFRAME_MESIN_DIR || path.join(os.homedir(), '.hypeframe-mesin');
+  const d = process.env.HYPEFRAME_DIR || process.env.HYPEFRAME_MESIN_DIR || path.join(os.homedir(), '.hypeframe');
   fs.mkdirSync(d, { recursive: true, mode: 0o700 });
   return d;
 }
