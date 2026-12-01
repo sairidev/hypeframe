@@ -1,0 +1,108 @@
+// A tiny ACP v1 agent for tests: JSON-RPC 2.0, one message per line on stdin/stdout.
+//   FAKE_AUTH   JSON authMethods to advertise
+//   FAKE_CRASH  "1" = exit in the middle of a prompt
+//   FAKE_TOOL   "1" = during a prompt, call the HypeFrame MCP server from session/new (command + args) once
+//   FAKE_TOOL_ARGS   JSON arguments for that create_project call (default {"name":"Dari Agen"})
+//   FAKE_TOOL_DELAY  ms to wait before the tool call, from the session's 2nd prompt on (web e2e: close the tab first)
+//   FAKE_KIND   kind of the in-folder permission: "edit" (default, "Edit a.txt") or "execute" ("echo halo")
+//   FAKE_DUMP   file to write the session's mcpServers to (web e2e: call the HypeFrame tool route outside a turn)
+//   FAKE_HANG   "init" or "new": never answer initialize / session/new (a stuck agent)
+//   FAKE_MODE   current mode in session/new results (modes: default, acceptEdits, bypassPermissions); set_mode is
+//               echoed back as a current_mode_update
+//   FAKE_LOAD   "1": supports session/load (replays one message; loads are counted in the prompt result)
+//   FAKE_NOLOC  "1": the prompt's first permission request has no locations (kind "read")
+//   FAKE_SLOW   ms between 150 single-letter chunks ("y") instead of 2000 at once (message budget test)
+// The prompt result carries _hasil so tests can see what the client answered.
+import { spawn } from 'node:child_process';
+import path from 'node:path';
+import readline from 'node:readline';
+
+let nextId = 1000;
+let loads = 0;
+const pending = new Map();
+const sessions = new Map();
+const send = (m) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...m })}\n`);
+const request = (method, params) => new Promise((ok) => (pending.set(++nextId, ok), send({ id: nextId, method, params })));
+
+/** Call one MCP tool through the stdio MCP server the client configured (initialize, tools/list, tools/call). */
+function callMcp(server, name, args) {
+  return new Promise((ok) => {
+    const env = { ...process.env };
+    for (const e of server.env || []) env[e.name] = e.value;
+    const p = spawn(server.command, server.args || [], { env, stdio: ['pipe', 'pipe', 'inherit'] });
+    const rl = readline.createInterface({ input: p.stdout });
+    const results = new Map();
+    rl.on('line', (l) => {
+      const m = JSON.parse(l);
+      results.set(m.id, m);
+      if (m.id === 3) (p.kill(), ok({ init: results.get(1), list: results.get(2), call: m }));
+    });
+    const w = (m) => p.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...m })}\n`);
+    w({ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'fake', version: '1' } } });
+    w({ method: 'notifications/initialized' });
+    w({ id: 2, method: 'tools/list', params: {} });
+    w({ id: 3, method: 'tools/call', params: { name, arguments: args } });
+  });
+}
+
+readline.createInterface({ input: process.stdin }).on('line', async (line) => {
+  const m = JSON.parse(line);
+  if (m.id !== undefined && !m.method) {
+    const ok = pending.get(m.id);
+    pending.delete(m.id);
+    return ok?.(m);
+  }
+  if (m.method === 'initialize') {
+    if (process.env.FAKE_HANG === 'init') return;
+    return send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: process.env.FAKE_LOAD === '1' }, authMethods: process.env.FAKE_AUTH ? JSON.parse(process.env.FAKE_AUTH) : [], agentInfo: { name: 'fake', version: '1' }, _echo: m.params } });
+  }
+  if (m.method === 'authenticate') return send({ id: m.id, result: {} });
+  const modes = () => (process.env.FAKE_MODE ? { modes: { currentModeId: process.env.FAKE_MODE, availableModes: ['default', 'acceptEdits', 'bypassPermissions'].map((x) => ({ id: x, name: x })) } } : {});
+  if (m.method === 'session/new') {
+    if (process.env.FAKE_HANG === 'new') return;
+    const id = `s${process.pid}-${sessions.size + 1}`; // unique across agent processes, like the UUIDs real agents use
+    sessions.set(id, m.params);
+    if (process.env.FAKE_DUMP) (await import('node:fs')).writeFileSync(process.env.FAKE_DUMP, JSON.stringify(m.params.mcpServers ?? []));
+    return send({ id: m.id, result: { sessionId: id, ...modes(), _echo: m.params } });
+  }
+  if (m.method === 'session/load') {
+    loads++;
+    sessions.set(m.params.sessionId, { ...m.params, prompts: sessions.get(m.params.sessionId)?.prompts ?? 0 });
+    send({ method: 'session/update', params: { sessionId: m.params.sessionId, update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'riwayat' } } } });
+    return send({ id: m.id, result: { ...modes() } });
+  }
+  if (m.method === 'session/set_mode') {
+    send({ method: 'session/update', params: { sessionId: m.params.sessionId, update: { sessionUpdate: 'current_mode_update', currentModeId: m.params.modeId } } });
+    return send({ id: m.id, result: {} });
+  }
+  if (m.method === 'session/cancel') return;
+  if (m.method === 'session/prompt') {
+    const s = sessions.get(m.params.sessionId);
+    s.prompts = (s.prompts ?? 0) + 1;
+    if (process.env.FAKE_CRASH === '1') process.exit(3);
+    if (process.env.FAKE_SLOW)
+      for (let i = 0; i < 150; i++) {
+        send({ method: 'session/update', params: { sessionId: m.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'y' } } } });
+        await new Promise((ok) => setTimeout(ok, Number(process.env.FAKE_SLOW)));
+      }
+    else for (let i = 0; i < 2000; i++) send({ method: 'session/update', params: { sessionId: m.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'x' } } } });
+    const opsi = [{ optionId: 'ok', name: 'Allow', kind: 'allow_once' }, { optionId: 'no', name: 'Reject', kind: 'reject_once' }];
+    if (process.env.FAKE_NOLOC === '1') {
+      const r = await request('session/request_permission', { sessionId: m.params.sessionId, toolCall: { toolCallId: 't0', title: 'Read some file', kind: 'read' }, options: opsi });
+      return send({ id: m.id, result: { stopReason: 'end_turn', _hasil: { tanpaLokasi: r.result, loads } } });
+    }
+    const exec = process.env.FAKE_KIND === 'execute';
+    const tc = exec ? { title: 'echo halo', kind: 'execute', rawInput: { command: 'echo halo' } } : { title: 'Edit a.txt', kind: 'edit' };
+    const dalam = await request('session/request_permission', { sessionId: m.params.sessionId, toolCall: { toolCallId: 't1', ...tc, locations: [{ path: path.join(s.cwd, 'a.txt') }] }, options: opsi });
+    const luarPath = process.platform === 'win32' ? 'C:\\Windows\\win.ini' : '/etc/passwd';
+    const luar = await request('session/request_permission', { sessionId: m.params.sessionId, toolCall: { toolCallId: 't2', title: 'Read secrets', kind: 'read', locations: [{ path: luarPath }] }, options: opsi });
+    const tulisLuar = await request('fs/write_text_file', { sessionId: m.params.sessionId, path: path.join(s.cwd, '..', 'bocor.txt'), content: 'x' });
+    const tulisDalam = await request('fs/write_text_file', { sessionId: m.params.sessionId, path: path.join(s.cwd, 'catatan.txt'), content: 'halo' });
+    const baca = await request('fs/read_text_file', { sessionId: m.params.sessionId, path: path.join(s.cwd, 'catatan.txt') });
+    if (s.prompts > 1 && process.env.FAKE_TOOL_DELAY) await new Promise((ok) => setTimeout(ok, Number(process.env.FAKE_TOOL_DELAY)));
+    const args = process.env.FAKE_TOOL_ARGS ? JSON.parse(process.env.FAKE_TOOL_ARGS) : { name: 'Dari Agen' };
+    const alat = process.env.FAKE_TOOL === '1' && s.mcpServers?.[0] ? await callMcp(s.mcpServers[0], 'create_project', args) : null;
+    return send({ id: m.id, result: { stopReason: 'end_turn', _hasil: { dalam: dalam.result, luar: luar.result, tulisLuar, tulisDalam, baca: baca.result, alat } } });
+  }
+  if (m.id !== undefined) send({ id: m.id, error: { code: -32601, message: `Method not found: ${m.method}` } });
+});

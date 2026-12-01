@@ -6,6 +6,8 @@ import { parseArgs, type Args } from './cli/args.js';
 import { login, logout } from './cli/commands/account.js';
 import { autostart } from './cli/commands/autostart.js';
 import { bench } from './cli/commands/bench.js';
+import { agentCommand } from './cli/commands/agent.js';
+import { runMcpBridge } from './agent/mcp-bridge.js';
 import { config } from './cli/commands/config.js';
 import { doctor } from './cli/commands/doctor.js';
 import { history } from './cli/commands/history.js';
@@ -28,6 +30,7 @@ function help() {
     ['open', t('help.open')],
     ['doctor', t('help.doctor')],
     ['bench', t('help.bench')],
+    ['agent list|add|login|remove', t('help.agent')],
     ['history', t('help.history')],
     ['autostart on|off', t('help.autostart')],
     ['config', t('help.config')],
@@ -63,6 +66,8 @@ const COMMANDS: Record<string, (a: Args) => unknown> = {
     process.exitCode = checks.some((c) => c.result === 'error') ? 1 : 0;
   },
   bench: (a) => bench(a),
+  agent: (a) => agentCommand(a),
+  'mcp-bridge': () => runMcpBridge(),
   history: () => history(),
   autostart: (a) => autostart(a.rest[0]),
   config: (a) => config(a),

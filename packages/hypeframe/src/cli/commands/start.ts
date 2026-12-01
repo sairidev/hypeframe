@@ -1,7 +1,9 @@
 // `hypeframe start`: pair when needed, connect to the gateway, run the local render service, prepare Chrome in the
 // background. Runs until Ctrl+C (or the device is disconnected on the web).
 import crypto from 'node:crypto';
-import { EngineError } from '../../../../protocol/src/index.js';
+import { EngineError, type Capabilities } from '../../../../protocol/src/index.js';
+import { createAgentService } from '../../agent/service.js';
+import { bridgeLaunch } from '../../agent/mcp-bridge.js';
 import { readAccount, saveAccount, maskEmail } from '../../config/account.js';
 import { AlreadyRunning, singleInstance } from '../../config/lock.js';
 import { cacheDir, renderDir } from '../../config/paths.js';
@@ -69,8 +71,19 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
   if (!account || account.gateway !== s.gateway) account = await pairDevice(s, args.flags.noBrowser);
   else log.ok(t('pair.done', { email: color.bold(maskEmail(account.email)) }));
 
+  // agents set up with `hypeframe agent add` are chatted with from the web; their HypeFrame tools come back through the
+  // local service (/agen/mcp/*) and run in the tab that sent the message
+  let conn: Connection | null = null;
+  let servicePort = 0;
+  const agents = createAgentService({
+    conn: { news: (k, b) => conn?.news(k, b), request: (ke, kind, body, ms) => conn?.request(ke, kind, body, ms) ?? Promise.resolve({ ok: false, error: 'terputus' }) },
+    port: () => servicePort,
+    bridge: bridgeLaunch(),
+    onToolError: (e) => log.warn(t(e === 'tab' ? 'agent.toolNoTab' : 'agent.toolNoAnswer')),
+  });
+
   // the local render service (127.0.0.1) starts first so its port goes into the hello; Chrome is prepared after
-  const capabilities = { render: false, chrome: null as string | null, transparan: false };
+  const capabilities: Capabilities = { render: false, chrome: null, transparan: false, agen: agents.capabilities() };
   const key = crypto.randomBytes(32).toString('base64url');
   const cache = cacheDir();
   const page = createPage({ web: s.web, cacheDir: cache });
@@ -81,7 +94,7 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
     key,
     origin: new URL(s.web).origin,
     renderer: (task, o) => (runner ? runner.renderer(task, o) : Promise.reject(new Error(EngineError.NotReady))),
-    extraRoute: (req, res, url) => (runner ? runner.route(req, res, url) : page.route(req, res, url)),
+    extraRoute: async (req, res, url) => (await agents.route(req, res, url)) || (runner ? runner.route(req, res, url) : page.route(req, res, url)),
     onJob: (event, j) => {
       if (event === 'started') {
         started.set(j.job, Date.now());
@@ -98,16 +111,27 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
       }
     },
   });
+  servicePort = service.port;
   const handler = createHandler({
     status: () => ({ versi: VERSION, os: osName(), kemampuan: capabilities }),
     kunci: () => {
       if (!capabilities.render) throw new Error(EngineError.NotReady);
       return { port: service.port, kunci: key, versi: VERSION };
     },
+    ...agents.work,
   });
-  const conn = new Connection({ gateway: s.gateway, token: account.token, info: { versi: VERSION, os: osName(), nama: s.name, kemampuan: capabilities, portLokal: service.port }, handler });
+  const engineConn = new Connection({ gateway: s.gateway, token: account.token, info: { versi: VERSION, os: osName(), nama: s.name, kemampuan: capabilities, portLokal: service.port }, handler });
+  conn = engineConn;
+  // agents installed or logged in from another terminal show up on the web within half a minute
+  setInterval(() => {
+    const now = agents.capabilities();
+    if (JSON.stringify(now) === JSON.stringify(capabilities.agen)) return;
+    capabilities.agen = now;
+    conn?.setInfo({ kemampuan: capabilities });
+    conn?.news('status', { kemampuan: capabilities });
+  }, 30_000).unref();
   let connectedBefore = false;
-  conn.on('connected', () => {
+  engineConn.on('connected', () => {
     if (connectedBefore) log.ok(t('engine.reconnected'));
     else {
       log.ok(t('engine.ready'));
@@ -115,16 +139,16 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
     }
     connectedBefore = true;
   });
-  conn.on('disconnected', () => log.warn(t('engine.lost')));
-  conn.on('revoked', () => {
+  engineConn.on('disconnected', () => log.warn(t('engine.lost')));
+  engineConn.on('revoked', () => {
     log.warn(t('engine.revoked'));
     process.exit(0);
   });
-  conn.on('stopped', (reason: string) => {
+  engineConn.on('stopped', (reason: string) => {
     log.error(reason === 'protocol' ? t('engine.tooOld') : t('engine.replaced'));
     process.exit(1);
   });
-  conn.start();
+  engineConn.start();
 
   // render: Chrome (installed, or downloaded once), the render page from the web, ffmpeg from the npm package
   let lastPercent = -10;
@@ -147,8 +171,8 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
       runner = createJobRunner({ chrome, ffmpeg, page, gpu: s.gpu, transparent: info.transparent, note: (m) => log.detail(m) });
       runner.setPort(service.port);
       Object.assign(capabilities, { render: true, chrome: info.version, transparan: info.transparent });
-      conn.setInfo({ kemampuan: capabilities });
-      conn.news('status', { kemampuan: capabilities });
+      engineConn.setInfo({ kemampuan: capabilities });
+      engineConn.news('status', { kemampuan: capabilities });
       log.ok(t('render.ready', { chrome: info.version, extra: info.transparent ? '' : t('render.noAlpha') }));
     } catch (e) {
       log.warn(t('render.notYet', { reason: (e as Error).message }));
@@ -162,8 +186,8 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
   const stop = () => {
     console.log('');
     log.info(t('engine.stopped'));
-    conn.stop();
-    void service.stop().finally(() => process.exit(0));
+    engineConn.stop();
+    void Promise.all([service.stop(), agents.stop()]).finally(() => process.exit(0));
     setTimeout(() => process.exit(0), 2000).unref();
   };
   process.once('SIGINT', stop);

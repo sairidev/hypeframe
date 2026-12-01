@@ -25,3 +25,21 @@ export function launchCommand(): string[] | null {
 }
 
 export const INSTALL_URL = 'https://hype-frame.com/install';
+
+/**
+ * How an agent starts this hypeframe's MCP bridge (`<command> mcp-bridge`): the standalone binary, or this Node with
+ * this script (also a temporary npx copy: it lives as long as the engine runs). From source (.ts) tsx is passed as an
+ * absolute URL, because the agent starts the bridge from its own folder.
+ */
+export function bridgeCommand(): string[] {
+  if (isStandalone()) return [process.execPath];
+  const script = fs.realpathSync(process.argv[1] || '');
+  if (script.endsWith('.ts')) {
+    try {
+      return [process.execPath, '--import', import.meta.resolve('tsx'), script];
+    } catch {
+      // no tsx: fall through
+    }
+  }
+  return [process.execPath, script];
+}

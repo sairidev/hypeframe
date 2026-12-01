@@ -18,6 +18,8 @@ import { doctor } from './commands/doctor.js';
 import { history } from './commands/history.js';
 import { clean, openWeb, report, update } from './commands/maintenance.js';
 import { start } from './commands/start.js';
+import { agentMenu } from './commands/agent.js';
+import { readInstalled } from '../agent/store.js';
 import { statusRows } from './commands/status.js';
 
 type Choice = 'start' | 'open' | 'bench' | 'history' | 'agent' | 'autostart' | 'config' | 'doctor' | 'clean' | 'report' | 'update' | 'login' | 'logout' | 'exit';
@@ -39,7 +41,7 @@ export async function menu(args: Args): Promise<void> {
         { value: 'open', label: t('menu.open'), hint: s.web.replace(/^https?:\/\//, '') },
         { value: 'bench', label: t('menu.bench') },
         { value: 'history', label: t('menu.history') },
-        { value: 'agent', label: `${color.ai('✦')} ${t('menu.agent')}`, hint: t('menu.soon') },
+        { value: 'agent', label: `${color.ai('✦')} ${t('menu.agent')}`, hint: (() => { const n = readInstalled().filter((a) => a.ready).length; return n ? t('menu.agentReady', { n }) : undefined; })() },
         { value: 'autostart', label: t('menu.autostart'), hint: autostartEnabled() ? t('status.on') : t('status.off') },
         { value: 'config', label: t('menu.config') },
         { value: 'doctor', label: t('menu.doctor') },
@@ -79,7 +81,7 @@ export async function menu(args: Args): Promise<void> {
           break;
         }
         case 'agent':
-          p.log.message(`${color.ai('✦')} ${t('agent.soon')}`);
+          await agentMenu();
           break;
         case 'autostart': {
           const on = await p.confirm({ message: t('autostart.question'), initialValue: !autostartEnabled() });

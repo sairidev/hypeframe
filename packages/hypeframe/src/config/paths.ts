@@ -23,3 +23,10 @@ export const lockFile = () => path.join(dataDir(), 'mesin.kunci');
 export const logDir = () => sub('log');
 export const cacheDir = () => sub('cache');
 export const renderDir = () => sub('kerja', 'render');
+/** Installed ACP agents: agen/<id>/{agent.json, env.json, <version>/...}. */
+export const agentDir = () => sub('agen');
+/** Working folder of one HypeFrame project for agents (the only place an agent may read or write). */
+export function projectDir(projectId: string): string {
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(projectId)) throw new Error('invalid project id');
+  return sub('proyek', projectId);
+}

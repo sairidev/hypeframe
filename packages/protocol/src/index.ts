@@ -9,8 +9,9 @@
 
 export const PROTOCOL_VERSION = 1;
 
-/** Command kinds the engine accepts. The gateway filters too; the engine never relies on that. */
-export const ALLOWED_KINDS = ['status', 'kunci'] as const;
+/** Command kinds the engine accepts. The gateway filters too; the engine never relies on that. agen.* = chat with
+ *  an agent on this engine (engine 0.4.0+). */
+export const ALLOWED_KINDS = ['status', 'kunci', 'agen.mulai', 'agen.kirim', 'agen.izin', 'agen.batal'] as const;
 export type CommandKind = (typeof ALLOWED_KINDS)[number];
 
 /** WebSocket close codes sent by the gateway to an engine. */
@@ -21,11 +22,39 @@ export const CloseCode = {
   ProtocolUnsupported: 4012,
 } as const;
 
+/** An agent installed on the engine; siap = installed and logged in, usable from the web. */
+export interface AgentReady {
+  id: string;
+  nama: string;
+  siap: boolean;
+}
+
 export interface Capabilities {
   render: boolean;
   chrome: string | null;
   /** Chrome can encode VP9 with alpha (transparent clips). */
   transparan: boolean;
+  agen?: AgentReady[];
+}
+
+/** Engine -> one web tab (ke = the tab key from Command.dari): run a HypeFrame tool there. */
+export interface EngineRequest {
+  t: 'minta';
+  ke: string;
+  id: string;
+  jenis: 'alat';
+  nama: string;
+  arg: unknown;
+}
+/** The tab's answer (gateway adds dari), or {ok:false, error:'tab'|'jenis'} from the gateway. */
+export interface EngineAnswer {
+  t: 'jawab';
+  id: string;
+  ok?: boolean;
+  error?: string;
+  isError?: boolean;
+  content?: unknown[];
+  [key: string]: unknown;
 }
 
 export interface Hello {

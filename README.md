@@ -23,6 +23,7 @@ curl -fsSL https://hype-frame.com/install | bash
 - [Quick start](#quick-start)
 - [Commands](#commands)
 - [Rendering](#rendering)
+- [AI agents](#ai-agents)
 - [Security and privacy](#security-and-privacy)
 - [Data folder](#data-folder)
 - [Troubleshooting](#troubleshooting)
@@ -161,6 +162,8 @@ engine directly. Every menu item is also a command:
 | `hypeframe clean` | Remove the downloaded Chrome, cached render pages, old logs and failed renders. Finished videos stay |
 | `hypeframe report` | Write a problem report (versions, settings, recent log) with tokens masked |
 | `hypeframe update` | Update to the latest version (runs the installer again, or `npm i -g hypeframe@latest` for an npm install) |
+| `hypeframe agent list` | AI agents on this machine and whether they are ready |
+| `hypeframe agent add\|login\|remove <id>` | Install an agent and log in (`claude-acp`, `antigravity-acp`, `codex-acp`, `opencode`), log in again, or remove it |
 
 | Option | Meaning |
 |---|---|
@@ -208,11 +211,40 @@ render server on the Max plan, then the browser).
 need a Chrome that can encode VP9 with alpha. Headless Chrome on Windows cannot, so the engine refuses those quickly and
 the web makes them elsewhere; the terminal says so when the engine starts.
 
+## AI agents
+
+Chat with an AI agent that runs on this machine, from the Assistant page of HypeFrame Web (on this computer, or on a
+phone or tablet while the engine runs). Set each agent up once in the terminal: run `hypeframe`, choose **✦ AI
+assistant**, pick the agent, then **Install** and **Log in** (or `hypeframe agent add <id>`).
+
+| Agent | Id | Account |
+|---|---|---|
+| Claude Code | `claude-acp` | Anthropic API key (Anthropic allows subscription logins only in its own apps) |
+| Antigravity | `antigravity-acp` | its own login |
+| Codex | `codex-acp` | its own login |
+| OpenCode | `opencode` | its own login |
+
+- Agents are downloaded from the official [ACP Registry](https://agentclientprotocol.com) and checked against its
+  sha256. They run unmodified; HypeFrame talks to them over the Agent Client Protocol.
+- Each chat works in `~/.hypeframe/proyek/<project>`. What HypeFrame enforces:
+  - file reads and writes the agent asks HypeFrame to do outside that folder are refused;
+  - permission requests that name a place outside it are rejected without asking;
+  - requests that name no place, and every terminal command, wait for your approval on the web, whatever the
+    permission setting;
+  - agent modes that skip asking (such as Claude Code's "bypass permissions" or "accept edits" in your own Claude
+    settings) are switched back to the normal mode for every chat.
+- An agent's own built-in tools that never ask (for example reading files) follow that agent's own settings, and
+  HypeFrame does not sandbox the agent process. Keep each agent on its normal "ask" setting.
+- HypeFrame tools (create a project, add clips, render…) reach the agent through `hypeframe mcp-bridge` and run in the
+  HypeFrame Web tab that sent the message, with the same permission rules as any AI. When no tab is open, the agent
+  gets a clear error and the terminal says so.
+
 ## Security and privacy
 
-- **Allowed messages only.** The engine accepts `status` and `kunci` (render key) and nothing else. The gateway filters
-  too, but the engine never relies on that, so a server cannot make the engine run arbitrary commands. There is no
-  remote terminal.
+- **Allowed messages only.** The engine accepts `status`, `kunci` (render key) and the agent chat messages
+  `agen.mulai`, `agen.kirim`, `agen.izin` and `agen.batal`, and nothing else. The gateway filters too, but the engine
+  never relies on that. A chat message can only reach an agent you installed and logged in to on this machine; there is
+  no remote terminal.
 - **Local render service** listens on `127.0.0.1` only. CORS is limited to the HypeFrame Web origin, with Chrome's
   local network access permission. Every render needs a ticket signed (HMAC-SHA256) with a random key made each time
   the engine starts; the key is only handed, through the gateway, to tabs signed in as the engine's owner.
@@ -222,8 +254,9 @@ the web makes them elsewhere; the terminal says so when the engine starts.
   masked in the log file and problem reports. The gateway stores only its sha256.
 - **Phishing codes.** Never approve a code you did not run yourself. When a code was requested from a different
   network than your browser, the approval page shows a warning.
-- **Sent to the server:** device name, operating system, engine version, render capabilities and the local port.
-  Projects and videos are not.
+- **Sent to the server:** device name, operating system, engine version, render capabilities, the local port and the
+  list of agents (id, name, ready). Agent chats pass through the gateway to your own browser tabs and are not stored
+  there. Projects and videos are not sent.
 
 Found a vulnerability? See [SECURITY.md](SECURITY.md).
 
@@ -235,6 +268,8 @@ Found a vulnerability? See [SECURITY.md](SECURITY.md).
 ├── akun.json          device token (owner-readable only)
 ├── settings.json      name, GPU, language, addresses
 ├── mesin.kunci        one engine per folder
+├── agen/<id>/         installed AI agents (how to start them; API keys you typed, owner-readable only)
+├── proyek/<project>/  agent working folders (the only place agents may read and write)
 ├── log/hypeframe.log  plain-text log, tokens masked (rotated at 1 MB)
 ├── cache/
 │   ├── chrome/        Chrome for Testing (when downloaded)

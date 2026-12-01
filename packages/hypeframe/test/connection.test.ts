@@ -107,6 +107,31 @@ test('protocol unsupported (4012) and replaced (4002) -> stopped with a reason',
   }
 });
 
+test('request to a tab: minta goes out, jawab resolves it; a drop answers terputus', async () => {
+  let tutup: (() => void) | null = null;
+  const g = await fakeGateway((ws) => {
+    ws.send(JSON.stringify({ t: 'ok', id: 'm_1' }));
+    tutup = () => ws.terminate();
+  });
+  const c = new Connection({ gateway: g.url, token: TOKEN, info: INFO, handler, initialDelay: 5000 });
+  c.start();
+  await sleep(300);
+  const p = c.request('tabA', 'alat', { nama: 'create_project', arg: { name: 'A' } });
+  await sleep(200);
+  const minta = g.messages.find((m) => m.t === 'minta') as Record<string, unknown>;
+  assert.equal(minta.ke, 'tabA');
+  assert.equal(minta.jenis, 'alat');
+  assert.equal(minta.nama, 'create_project');
+  for (const ws of g.wss.clients) ws.send(JSON.stringify({ t: 'jawab', id: minta.id, dari: 'tabA', isError: false, content: [{ type: 'text', text: 'jadi' }] }));
+  assert.deepEqual(await p, { isError: false, content: [{ type: 'text', text: 'jadi' }] });
+  const p2 = c.request('tabA', 'alat', { nama: 'x', arg: {} });
+  await sleep(100);
+  tutup!();
+  assert.deepEqual(await p2, { ok: false, error: 'terputus' });
+  c.stop();
+  g.wss.close();
+});
+
 test('handler: an error inside a command becomes {ok:false, error:"galat"}', async () => {
   const h = createHandler({
     status: () => {

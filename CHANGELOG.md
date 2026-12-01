@@ -3,6 +3,25 @@
 All notable changes to the `hypeframe` npm package. Versions follow [semver](https://semver.org); before 1.0 a minor
 version may change commands.
 
+## 0.4.0 — 2026-12-02
+
+### Added
+
+- AI agents on your computer, used from HypeFrame Web. Set them up once in the terminal (`hypeframe` → ✦ AI
+  assistant, or `hypeframe agent add <id>`): Claude Code (`claude-acp`, with an Anthropic API key), Antigravity
+  (`antigravity-acp`), Codex (`codex-acp`) and OpenCode (`opencode`), each with its own account. Agents are installed
+  from the official ACP Registry and checked against its sha256. Then chat with them on the Assistant page of
+  HypeFrame Web while the engine runs.
+- Each chat works in `~/.hypeframe/proyek/<project>`. File reads and writes through HypeFrame outside it are refused,
+  permission requests for places outside it are rejected without asking, requests that name no place and every
+  terminal command are shown in the web for approval, and agent modes that skip asking are switched back to the normal
+  mode. An agent's own tools that never ask follow its own settings; HypeFrame does not sandbox the agent process.
+- Agents published as `.tar.gz` (Claude Code and OpenCode on Linux and macOS) install too.
+- A stuck agent times out instead of blocking its chats; an open chat is picked up again without replaying it.
+- HypeFrame tools reach agents through `hypeframe mcp-bridge` and run in the HypeFrame Web tab that sent the message.
+  When no tab is open, the agent gets a clear error and the terminal says so.
+- `hypeframe agent list | add | login | remove`.
+
 ## 0.3.0 — 2026-12-01
 
 ### Added
