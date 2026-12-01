@@ -1,0 +1,46 @@
+{
+  "name": "hypeframe-mesin",
+  "version": "0.1.0",
+  "description": "Mesin di perangkat untuk HypeFrame Web: render video dan agen AI berjalan di komputer kamu sendiri, tampilannya di web.",
+  "keywords": [
+    "hypeframe",
+    "video",
+    "render",
+    "motion-graphics",
+    "chrome-headless",
+    "local-runner"
+  ],
+  "homepage": "https://github.com/sairidev/hypeframe-mesin#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sairidev/hypeframe-mesin.git"
+  },
+  "bugs": {
+    "url": "https://github.com/sairidev/hypeframe-mesin/issues"
+  },
+  "author": "SairiDev",
+  "type": "module",
+  "bin": {
+    "hypeframe-mesin": "bin/hypeframe-mesin.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "LICENSE",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@puppeteer/browsers": "2.6.1",
+    "ffmpeg-static": "5.2.0",
+    "puppeteer-core": "23.11.1",
+    "ws": "8.18.0",
+    "yauzl": "3.2.0"
+  }
+}
