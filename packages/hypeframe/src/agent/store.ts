@@ -8,7 +8,8 @@ export interface InstalledAgent {
   id: string;
   name: string;
   version: string;
-  launch: { cmd: string; args: string[]; env: Record<string, string> };
+  /** `linux`: runs inside the Linux mini (Android; see linux.ts), cmd is a path inside it */
+  launch: { cmd: string; args: string[]; env: Record<string, string>; linux?: boolean };
   /** logged in and able to open a session (checked after login) */
   ready?: boolean;
   /** the user's own copy found on PATH (installed before HypeFrame): used as it is, never deleted by HypeFrame */

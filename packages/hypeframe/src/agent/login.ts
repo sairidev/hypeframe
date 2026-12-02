@@ -5,7 +5,7 @@
 import { spawnSync } from 'node:child_process';
 import { projectDir } from '../config/paths.js';
 import { t } from '../ui/locale.js';
-import { AcpProcess, type AuthMethod } from './acp.js';
+import { AcpProcess, agentSpawn, type AuthMethod } from './acp.js';
 import { agentEnv, readInstalled, saveAgentEnv, setReady, type InstalledAgent } from './store.js';
 
 export interface LoginIo {
@@ -68,7 +68,9 @@ export async function loginAgent(id: string, io: LoginIo): Promise<boolean> {
   }
   if (method?.type === 'terminal') {
     io.say(method.name || method.description || id);
-    const r = spawnSync(a.launch.cmd, [...a.launch.args, ...(method.args ?? [])], { stdio: 'inherit', env: { ...process.env, ...a.launch.env, ...agentEnv(id), ...(method.env ?? {}) } });
+    // (inside the Linux mini on Android, like every start of this agent)
+    const [cmd, args, env] = agentSpawn(a, { ...agentEnv(id), ...(method.env ?? {}) }, method.args ?? []);
+    const r = spawnSync(cmd, args, { stdio: 'inherit', env });
     if (r.status !== 0) return (setReady(id, false), false);
   } else if (method && isKey(method)) {
     const name = method.varName || method.id;

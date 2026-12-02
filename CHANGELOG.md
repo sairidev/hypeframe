@@ -3,6 +3,18 @@
 All notable changes to the `hypeframe` npm package. Versions follow [semver](https://semver.org); before 1.0 a minor
 version may change commands.
 
+## 0.6.0 — 2026-12-02
+
+### Added
+
+- AI agents on Android (Termux). The agents ship Linux programs that Android cannot start, so on a phone they run in a
+  Linux mini: Ubuntu under Termux's `proot-distro`, set up by itself the first time you add an agent (about 100 MB,
+  once). Antigravity is installed inside with Google's own installer and runs as `agy acp`; Codex uses `codex-acp`'s
+  static Linux release (checked against GitHub's sha256); OpenCode uses its official Linux build. The HypeFrame folder
+  is bound at the same path inside, the HypeFrame tools reach the agent through a small bash + curl bridge, and a login
+  link the agent opens goes to the phone's browser (and is printed in Termux).
+- After a download the terminal says it is unpacking, instead of stopping at 90%.
+
 ## 0.5.1 — 2026-12-02
 
 ### Added

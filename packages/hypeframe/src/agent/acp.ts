@@ -4,6 +4,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import readline from 'node:readline';
 import { VERSION } from '../config/version.js';
+import { linuxCommand } from './linux.js';
 import type { InstalledAgent } from './store.js';
 
 export interface AuthMethod {
@@ -35,6 +36,18 @@ export class RpcError extends Error {
 
 type Pending = { ok: (v: any) => void; fail: (e: Error) => void };
 
+/**
+ * How to start an agent: as it is, or (launch.linux, Android) inside the Linux mini, where its variables go through
+ * env(1) because proot-distro starts commands with a clean environment. `extraArgs` follow the agent's own arguments.
+ */
+export function agentSpawn(agent: InstalledAgent, env: Record<string, string> = {}, extraArgs: string[] = []): [string, string[], Record<string, string | undefined>] {
+  if (agent.launch.linux) {
+    const [cmd, args] = linuxCommand(agent.launch.cmd, [...agent.launch.args, ...extraArgs], { ...agent.launch.env, ...env });
+    return [cmd, args, { ...process.env }];
+  }
+  return [agent.launch.cmd, [...agent.launch.args, ...extraArgs], { ...process.env, ...agent.launch.env, ...env }];
+}
+
 export class AcpProcess extends EventEmitter {
   private child?: ChildProcess;
   private nextId = 1;
@@ -56,7 +69,8 @@ export class AcpProcess extends EventEmitter {
 
   /** `timeoutMs`: initialize must answer within this time (a first npx run downloads the agent, so it is generous). */
   async start(agent: InstalledAgent, cwd: string, env: Record<string, string> = {}, timeoutMs = 180_000): Promise<InitResult> {
-    const child = spawn(agent.launch.cmd, agent.launch.args, { cwd, env: { ...process.env, ...agent.launch.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    const [cmd, args, childEnv] = agentSpawn(agent, env);
+    const child = spawn(cmd, args, { cwd, env: childEnv, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     this.child = child;
     child.stderr?.on('data', (d) => (this.stderrTail = (this.stderrTail + d).slice(-4096)));
     // an agent that exits at once closes its stdin: writing to it then fails with EPIPE, which must end this process

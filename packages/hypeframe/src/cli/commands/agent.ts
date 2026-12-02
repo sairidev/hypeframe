@@ -2,6 +2,9 @@
 // once on this machine; chatting happens in HypeFrame Web.
 import * as p from '@clack/prompts';
 import { installAgent } from '../../agent/install.js';
+import { watchOpenRequests } from '../../agent/linux.js';
+import { openOnPhone } from '../../util/open.js';
+import { isAndroid } from '../../util/which.js';
 import { loginAgent, type LoginIo } from '../../agent/login.js';
 import { fetchRegistry, isSupported, SUPPORTED_AGENTS } from '../../agent/registry.js';
 import { readInstalled, removeAgent } from '../../agent/store.js';
@@ -62,9 +65,14 @@ export async function addAgent(id: string, download = false): Promise<boolean> {
   const a = await installAgent(
     id as never,
     (pc) => {
-      if (pc - last >= 20) (last = pc), log.detail(`${pc}%`);
+      // every 20%, and the end of the download (the unpacking after it can take a while on a phone)
+      if (pc - last >= 20 || (pc >= 100 && last < 100)) {
+        last = pc;
+        log.detail(pc >= 100 ? t('agent.unpacking') : `${pc}%`);
+      }
     },
-    { download },
+    // (say gets the linux.* locale keys of the Linux mini steps)
+    { download, say: (k) => log.info(t(k as Parameters<typeof t>[0])) },
   );
   if (a.own) log.ok(t('agent.own', { name: a.name, path: a.launch.cmd }));
   else log.ok(t('agent.installed', { name: a.name, version: a.version }));
@@ -75,7 +83,14 @@ export async function addAgent(id: string, download = false): Promise<boolean> {
 
 export async function loginOne(id: string): Promise<boolean> {
   log.info(t('agent.loggingIn', { name: agentName(id) }));
-  const ok = await loginAgent(id, io);
+  // Android: a login link the agent opens inside the Linux mini goes to the phone's browser (and is printed)
+  const stop = isAndroid()
+    ? watchOpenRequests((url) => {
+        log.info(t('linux.openUrl', { url }));
+        openOnPhone(url);
+      })
+    : () => undefined;
+  const ok = await loginAgent(id, io).finally(stop);
   if (ok) log.ok(t('agent.loggedIn', { name: agentName(id) }));
   else log.warn(t('agent.loginFailed', { name: agentName(id) }));
   return ok;

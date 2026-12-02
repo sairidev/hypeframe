@@ -1,0 +1,159 @@
+// Linux mini on Android (Termux). The agents ship Linux programs built for glibc, which Android cannot start (Termux
+// builds against Android's own C library). They run inside Ubuntu under proot (Termux's `proot-distro`), the way the
+// HypeFrame app runs them on phones. The HypeFrame data folder is bound at the same path inside, so project folders,
+// downloads and the HypeFrame tool bridge keep their paths on both sides; the network is shared, so 127.0.0.1 is the
+// engine. Inside there is no Node: the tool bridge is a small bash + curl script, and a link an agent opens for its
+// login (xdg-open / BROWSER) is written to a file the engine watches and opens in the phone's browser.
+import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { dataDir } from '../config/paths.js';
+import { onPath } from '../util/which.js';
+
+export const DISTRO = 'ubuntu';
+const prefix = () => process.env.PREFIX || '/data/data/com.termux/files/usr';
+export function linuxDir(): string {
+  const d = path.join(dataDir(), 'linux');
+  fs.mkdirSync(path.join(d, 'bin'), { recursive: true });
+  return d;
+}
+/** Where proot-distro keeps the Ubuntu files. */
+export const rootfs = () => path.join(prefix(), 'var', 'lib', 'proot-distro', 'installed-rootfs', DISTRO);
+const readyFile = () => path.join(linuxDir(), 'siap');
+/** Links agents ask to open (one per line), opened in the phone's browser by watchOpenRequests(). */
+export const openFile = () => path.join(linuxDir(), 'buka-url');
+/** The HypeFrame tool bridge inside the Linux mini (stdio MCP <-> the engine's local HTTP route). */
+export const bridgeScript = () => path.join(linuxDir(), 'bin', 'hf-mcp-bridge');
+
+/** Everything is in place: proot-distro, Ubuntu, and the setup steps done once. */
+export function linuxReady(): boolean {
+  return !!onPath('proot-distro') && fs.existsSync(path.join(rootfs(), 'usr', 'bin', 'env')) && fs.existsSync(readyFile());
+}
+
+/** A word for bash, single-quoted. */
+export const shQuote = (s: string) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+const VAR = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/**
+ * The command that runs `cmd args` inside the Linux mini with `env`: proot-distro login <distro> --shared-tmp
+ * --bind <data>:<data> -- /bin/bash <script>. The command and its variables (keys the user saved) are written to a
+ * small script in <data>/linux/jalan (owner-only) instead of being passed as arguments: proot-distro starts commands
+ * with a clean environment through a login shell, and how it joins arguments differs between its versions; a script
+ * path has no spaces or quotes to lose.
+ */
+export function linuxCommand(cmd: string, args: string[], env: Record<string, string> = {}): [string, string[]] {
+  const hf = dataDir();
+  const bin = path.join(linuxDir(), 'bin');
+  const vars: Record<string, string> = {
+    HOME: '/root',
+    LANG: 'C.UTF-8',
+    // without a display Antigravity does not offer "Sign in with Google"; the browser is the phone's (see xdg-open)
+    DISPLAY: ':0',
+    BROWSER: path.join(bin, 'xdg-open'),
+    PATH: `${bin}:/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`,
+    ...env,
+  };
+  const script = [
+    '#!/bin/bash',
+    '# HypeFrame: one command in the Linux mini (written by the engine)',
+    ...Object.entries(vars)
+      .filter(([k]) => VAR.test(k))
+      .map(([k, v]) => `export ${k}=${shQuote(v)}`),
+    `exec ${[cmd, ...args].map(shQuote).join(' ')}`,
+    '',
+  ].join('\n');
+  const dir = path.join(linuxDir(), 'jalan');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = path.join(dir, `${crypto.createHash('sha256').update(script).digest('hex').slice(0, 24)}.sh`);
+  if (!fs.existsSync(file)) fs.writeFileSync(file, script, { mode: 0o600 });
+  return ['proot-distro', ['login', DISTRO, '--shared-tmp', '--bind', `${hf}:${hf}`, '--', '/bin/bash', file]];
+}
+
+/** The bash bridge: one JSON-RPC message per line in, POSTed to HF_MCP_URL with HF_MCP_KUNCI; answers out. */
+export const BRIDGE_SH = `#!/bin/bash
+# HypeFrame tools for an agent in the Linux mini: stdio MCP <-> the engine on 127.0.0.1 (HF_MCP_URL, HF_MCP_KUNCI)
+while IFS= read -r line || [ -n "$line" ]; do
+  [ -z "$line" ] && continue
+  out=$(printf '%s' "$line" | curl -sS --max-time 600 -X POST -H "authorization: Bearer $HF_MCP_KUNCI" -H 'content-type: application/json' --data-binary @- "$HF_MCP_URL" 2>/dev/null)
+  if [ $? -ne 0 ]; then
+    id=$(printf '%s' "$line" | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*\\("[^"]*"\\|[0-9][0-9]*\\).*/\\1/p')
+    [ -n "$id" ] && printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32000,"message":"The HypeFrame engine is not running on this phone."}}\\n' "$id"
+    continue
+  fi
+  [ -n "$out" ] && printf '%s\\n' "$out"
+done
+`;
+
+/** Small programs in <data>/linux/bin: xdg-open (and its usual other names) and the tool bridge. */
+export function writeHelpers() {
+  const bin = path.join(linuxDir(), 'bin');
+  const open = `#!/bin/sh\n# HypeFrame: open a link in the phone's browser (the engine watches this file)\n[ -n "$1" ] || exit 0\nprintf '%s\\n' "$1" >> "${openFile()}"\n`;
+  fs.writeFileSync(path.join(bin, 'xdg-open'), open, { mode: 0o755 });
+  for (const n of ['x-www-browser', 'www-browser', 'sensible-browser']) fs.writeFileSync(path.join(bin, n), open, { mode: 0o755 });
+  fs.writeFileSync(bridgeScript(), BRIDGE_SH, { mode: 0o755 });
+}
+
+/**
+ * Set the Linux mini up once: proot-distro (pkg), Ubuntu (proot-distro install), then certificates and curl inside.
+ * `say` gets locale keys for the steps. Throws with the step that failed.
+ */
+export function prepareLinux(say: (key: string) => void = () => undefined) {
+  const run = (cmd: string, args: string[]) => spawnSync(cmd, args, { stdio: ['ignore', 'inherit', 'inherit'], env: { ...process.env, DEBIAN_FRONTEND: 'noninteractive' } }).status === 0;
+  writeHelpers();
+  if (linuxReady()) return;
+  say('linux.preparing');
+  if (!onPath('proot-distro')) {
+    say('linux.pkg');
+    if (!run('pkg', ['install', '-y', 'proot-distro'])) throw new Error('pkg install proot-distro');
+  }
+  if (!fs.existsSync(path.join(rootfs(), 'usr', 'bin', 'env'))) {
+    say('linux.distro');
+    if (!run('proot-distro', ['install', DISTRO])) throw new Error(`proot-distro install ${DISTRO}`);
+  }
+  say('linux.apt');
+  const [cmd, args] = linuxCommand('/bin/sh', ['-c', 'apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q ca-certificates curl']);
+  if (!run(cmd, args)) throw new Error('apt-get install ca-certificates curl');
+  fs.writeFileSync(readyFile(), `${DISTRO}\n`);
+  say('linux.ready');
+}
+
+/** Run a shell command inside the Linux mini (stdio shown in the terminal); true on success. */
+export function runInLinux(script: string): boolean {
+  const [cmd, args] = linuxCommand('/bin/bash', ['-c', script]);
+  return spawnSync(cmd, args, { stdio: ['ignore', 'inherit', 'inherit'] }).status === 0;
+}
+
+/**
+ * Watch the file xdg-open writes to and hand each new http(s) link to `open` (the phone's browser). Returns stop().
+ * Lines that are not links are ignored; the file is emptied when watching starts.
+ */
+export function watchOpenRequests(open: (url: string) => void, everyMs = 1000): () => void {
+  const f = openFile();
+  try {
+    fs.writeFileSync(f, '');
+  } catch {
+    // the folder is made by linuxDir(); a failure here only means nothing to watch yet
+  }
+  let seen = 0;
+  const tick = () => {
+    let text = '';
+    try {
+      text = fs.readFileSync(f, 'utf8');
+    } catch {
+      return;
+    }
+    if (text.length < seen) seen = 0;
+    const fresh = text.slice(seen);
+    const end = fresh.lastIndexOf('\n');
+    if (end < 0) return;
+    seen += end + 1;
+    for (const line of fresh.slice(0, end).split('\n')) {
+      const url = line.trim();
+      if (/^https?:\/\/[^\s]{1,2000}$/.test(url)) open(url);
+    }
+  };
+  const timer = setInterval(tick, everyMs);
+  timer.unref?.();
+  return () => clearInterval(timer);
+}

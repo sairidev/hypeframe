@@ -22,7 +22,9 @@ import { t } from '../../ui/locale.js';
 import { log } from '../../ui/log.js';
 import { color } from '../../ui/theme.js';
 import { bytes, seconds, table } from '../../util/format.js';
-import { openUrl, PAIRING_LINK } from '../../util/open.js';
+import { openOnPhone, openUrl, PAIRING_LINK } from '../../util/open.js';
+import { isAndroid } from '../../util/which.js';
+import { watchOpenRequests } from '../../agent/linux.js';
 import type { Args } from '../args.js';
 
 export async function pairDevice(s: ReturnType<typeof resolveSettings>, noBrowser = false) {
@@ -81,6 +83,12 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
     bridge: bridgeLaunch(),
     onToolError: (e) => log.warn(t(e === 'tab' ? 'agent.toolNoTab' : 'agent.toolNoAnswer')),
   });
+  // Android: an agent in the Linux mini that asks to open a link (a login that expired) gets the phone's browser
+  if (isAndroid())
+    watchOpenRequests((url) => {
+      log.info(t('linux.openUrl', { url }));
+      openOnPhone(url);
+    });
 
   // the local render service (127.0.0.1) starts first so its port goes into the hello; Chrome is prepared after
   const capabilities: Capabilities = { render: false, chrome: null, transparan: false, agen: agents.capabilities() };

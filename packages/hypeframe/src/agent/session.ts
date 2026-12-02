@@ -34,7 +34,7 @@ export interface SessionsOptions {
   /** extra environment for the agent process (API keys the user saved) */
   env?: (id: string) => Record<string, string>;
   /** `routeId`: random per session, part of the HypeFrame tool address so tool calls reach that session's tab */
-  mcpServers: (cwd: string, projectId: string, routeId: string) => McpServerStdio[];
+  mcpServers: (cwd: string, projectId: string, routeId: string, agent?: InstalledAgent) => McpServerStdio[];
   /** `replay`: the agent is replaying an old chat (session/load), not saying something new */
   onUpdate: (sessionId: string, updates: unknown[], info?: { replay: boolean }) => void;
   /** -> chosen optionId, or null to refuse. `mustAsk`: the engine could not check where the step acts (no locations) */
@@ -189,7 +189,7 @@ export class AgentSessions {
     const cwd = projectDir(projectId);
     fs.writeFileSync(path.join(cwd, 'AGENTS.md'), AGENTS_MD);
     const routeId = crypto.randomBytes(9).toString('base64url');
-    const params = { cwd, mcpServers: this.o.mcpServers(cwd, projectId, routeId) };
+    const params = { cwd, mcpServers: this.o.mcpServers(cwd, projectId, routeId, this.o.agent(agentId)) };
     const limit = this.o.sessionTimeoutMs ?? 90_000;
     let raw: any;
     let dimuat: 'load' | 'baru' = 'baru';

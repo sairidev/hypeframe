@@ -80,7 +80,9 @@ termux-wake-lock; hypeframe start
 
 Di Termux, pemasang yang sama menyiapkan semuanya sendiri lewat `pkg`: Node.js, ffmpeg, dan Chromium (untuk render;
 unduhan besar, sekali saja; lewati dengan `--no-render`), lalu hypeframe dari npm. `termux-wake-lock` menjaga Android
-tidak menghentikan mesin saat layar mati; biarkan Termux terbuka.
+tidak menghentikan mesin saat layar mati; biarkan Termux terbuka. Agen AI di HP berjalan di Linux mini (Ubuntu lewat
+`proot-distro`) yang disiapkan sendiri saat kamu pertama memasang agen (sekitar 100 MB, sekali saja); login agennya
+terbuka di browser HP.
 
 **Dengan Node.js** (20.3 atau lebih baru), paket npm-nya sama saja:
 

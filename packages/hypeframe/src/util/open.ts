@@ -34,3 +34,10 @@ export function openUrl(url: string, allowed: RegExp): boolean {
 export function openFolder(dir: string) {
   launch(dir, false);
 }
+
+/** Android: a link an agent asked to open for its login (from the Linux mini), opened in the phone's browser. */
+export function openOnPhone(url: string): boolean {
+  if (!/^https?:\/\/[^\s]{1,2000}$/.test(url)) return false;
+  launch(url, true);
+  return true;
+}

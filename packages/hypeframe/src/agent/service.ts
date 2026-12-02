@@ -19,8 +19,9 @@ import { projectDir } from '../config/paths.js';
 import { VERSION } from '../config/version.js';
 import { MCP_INSTRUCTIONS } from './instructions.js';
 import { isSupported } from './registry.js';
-import { AgentSessions, insideFolder, type PermissionRequest } from './session.js';
-import { agentEnv, readInstalled } from './store.js';
+import { bridgeScript } from './linux.js';
+import { AgentSessions, insideFolder, type McpServerStdio, type PermissionRequest } from './session.js';
+import { agentEnv, readInstalled, type InstalledAgent } from './store.js';
 
 export interface AgentConn {
   news(kind: string, body: Record<string, unknown>): void;
@@ -137,6 +138,19 @@ export function commandText(req: PermissionRequest): string | undefined {
   return typeof c === 'string' ? c : String(req.toolCall.title ?? '');
 }
 
+/**
+ * The HypeFrame MCP server an agent starts: the bridge program at the tool address of its session. An agent in the
+ * Linux mini (Android) cannot start the engine's own runtime, so it gets the bash + curl bridge inside instead.
+ */
+export function mcpServerFor(agent: InstalledAgent | undefined, url: string, key: string, bridge: AgentServiceOptions['bridge']): McpServerStdio {
+  const env = [
+    { name: 'HF_MCP_URL', value: url },
+    { name: 'HF_MCP_KUNCI', value: key },
+  ];
+  if (agent?.launch.linux) return { name: 'hypeframe', command: bridgeScript(), args: [], env };
+  return { name: 'hypeframe', command: bridge.command, args: bridge.args, env: [...bridge.env, ...env] };
+}
+
 /** Where the history of one chat is kept: the project folder, under a hash of the session id. */
 export function historyFile(projectId: string, sessionId: string): string {
   return path.join(projectDir(projectId), 'riwayat', `${crypto.createHash('sha256').update(sessionId).digest('hex').slice(0, 32)}.jsonl`);
@@ -215,18 +229,7 @@ export function createAgentService(o: AgentServiceOptions) {
   const sessions = new AgentSessions({
     agent: (id) => readInstalled().find((a) => a.id === id),
     env: (id) => agentEnv(id),
-    mcpServers: (_cwd, projectId, routeId) => [
-      {
-        name: 'hypeframe',
-        command: o.bridge.command,
-        args: o.bridge.args,
-        env: [
-          ...o.bridge.env,
-          { name: 'HF_MCP_URL', value: `http://127.0.0.1:${o.port()}/agen/mcp/${projectId}/${routeId}` },
-          { name: 'HF_MCP_KUNCI', value: key },
-        ],
-      },
-    ],
+    mcpServers: (_cwd, projectId, routeId, agent) => [mcpServerFor(agent, `http://127.0.0.1:${o.port()}/agen/mcp/${projectId}/${routeId}`, key, o.bridge)],
     onUpdate: (sessionId, list, info) => {
       const p = pending.get(sessionId);
       if (p) p.push(...list);
