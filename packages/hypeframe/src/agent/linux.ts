@@ -77,7 +77,7 @@ while IFS= read -r line || [ -n "$line" ]; do
   [ -z "$line" ] && continue
   out=$(printf '%s' "$line" | curl -sS --max-time 600 -X POST -H "authorization: Bearer $HF_MCP_KUNCI" -H 'content-type: application/json' --data-binary @- "$HF_MCP_URL" 2>/dev/null)
   if [ $? -ne 0 ]; then
-    id=$(printf '%s' "$line" | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*\\("[^"]*"\\|[0-9][0-9]*\\).*/\\1/p')
+    id=$(printf '%s' "$line" | sed -nE 's/.*"id"[[:space:]]*:[[:space:]]*("[^"]*"|[0-9]+).*/\\1/p')
     [ -n "$id" ] && printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32000,"message":"The HypeFrame engine is not running on this phone."}}\\n' "$id"
     continue
   fi
