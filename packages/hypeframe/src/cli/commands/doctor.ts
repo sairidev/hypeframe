@@ -8,6 +8,8 @@ import { isStandalone, runtimeLabel } from '../../util/runtime.js';
 import { cacheDir, dataDir } from '../../config/paths.js';
 import { resolveSettings } from '../../config/settings.js';
 import { cachedChrome, checkChrome, findChrome } from '../../render/chrome.js';
+import { linuxChromiumReady } from '../../agent/linux.js';
+import { isAndroid } from '../../util/which.js';
 import { t } from '../../ui/locale.js';
 import { color, icon } from '../../ui/theme.js';
 import { bytes } from '../../util/format.js';
@@ -74,10 +76,14 @@ export async function doctor(args: Args): Promise<Check[]> {
   else {
     try {
       const info = await checkChrome(chrome, { gpu: s.gpu });
-      show({ label: 'Chrome', result: info.avc ? 'ok' : 'error', detail: `${info.version} ${color.muted(icon.dot)} H.264 ${info.avc ? t('doctor.yes') : t('doctor.no')}` });
+      const extra = info.extra?.length ? ` ${color.muted(`${icon.dot} ${info.extra.join(' ')}`)}` : '';
+      show({ label: 'Chrome', result: info.avc ? 'ok' : 'error', detail: `${info.version} ${color.muted(icon.dot)} H.264 ${info.avc ? t('doctor.yes') : t('doctor.no')}${extra}` });
       show({ label: t('doctor.alpha'), result: info.transparent ? 'ok' : 'warn', detail: info.transparent ? t('doctor.yes') : t('doctor.alphaNo') });
     } catch (e) {
-      show({ label: 'Chrome', result: 'error', detail: String((e as Error).message).split('\n')[0].slice(0, 120) });
+      // (with what Chrome logged itself, see checkChrome: the line that says why)
+      show({ label: 'Chrome', result: 'error', detail: String((e as Error).message).split('\n')[0].slice(0, 280) });
+      // Android, Termux's own Chromium failing: the Linux mini one is the way out
+      if (isAndroid() && !linuxChromiumReady()) show({ label: 'Chromium', result: 'warn', detail: t('doctor.tryChromiumMini') });
     }
   }
 

@@ -1,6 +1,7 @@
 // User settings (settings.json). Command-line flags and environment variables win over saved values.
 import fs from 'node:fs';
 import os from 'node:os';
+import { isAndroid } from '../util/which.js';
 import { settingsFile } from './paths.js';
 
 export interface Settings {
@@ -30,15 +31,18 @@ export function saveSettings(s: Settings) {
   fs.renameSync(`${f}.tmp`, f);
 }
 
-/** Effective values: flag > environment > settings.json > default. */
-export function resolveSettings(flags: { gateway?: string; web?: string; name?: string; gpu?: boolean } = {}) {
+/**
+ * Effective values: flag > environment > settings.json > default. On Android the GPU is always off: Termux's
+ * Chromium has no way to the phone's GPU, and without the software renderer flags it may not open pages at all.
+ */
+export function resolveSettings(flags: { gateway?: string; web?: string; name?: string; gpu?: boolean } = {}, android = isAndroid()) {
   const s = readSettings();
   const clean = (u: string) => u.replace(/\/+$/, '');
   return {
     gateway: clean(flags.gateway || process.env.HYPEFRAME_GATEWAY_URL || s.gateway || DEFAULT_GATEWAY),
     web: clean(flags.web || process.env.HYPEFRAME_WEB_URL || s.web || DEFAULT_WEB),
     name: (flags.name || s.name || os.hostname()).slice(0, 40),
-    gpu: flags.gpu ?? s.gpu ?? false,
+    gpu: android ? false : (flags.gpu ?? s.gpu ?? false),
   };
 }
 

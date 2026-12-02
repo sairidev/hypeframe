@@ -3,6 +3,18 @@
 All notable changes to the `hypeframe` npm package. Versions follow [semver](https://semver.org); before 1.0 a minor
 version may change commands.
 
+## 0.8.1 — 2026-12-02
+
+### Fixed
+
+- Android: Chromium that could not open a page (`net::ERR_ABORTED at http://127.0.0.1:…` in the device check) is tried
+  again with safer settings (the network service inside the browser process, then everything in one process); the
+  first that works is remembered and used for every render, and the device check names it. When none works, the error
+  carries the line Chromium itself logged and points to `hypeframe chromium`.
+- Android: the GPU setting is always off and no longer asked (Termux's Chromium cannot use the phone's GPU; without the
+  software renderer it may not open pages at all). Chromium also starts without `/dev/shm`, which Android does not have.
+- Android: once `hypeframe chromium` was run, its Chromium (Linux mini) is used even when Termux's own is installed.
+
 ## 0.8.0 — 2026-12-02
 
 ### Added

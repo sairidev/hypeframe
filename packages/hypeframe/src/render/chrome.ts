@@ -7,11 +7,70 @@ import path from 'node:path';
 import { Browser, detectBrowserPlatform, getInstalledBrowsers, install, resolveBuildId } from '@puppeteer/browsers';
 import puppeteer from 'puppeteer-core';
 import { chromiumWrapper, linuxChromiumReady } from '../agent/linux.js';
+import { dataDir } from '../config/paths.js';
 import { isAndroid, onPath } from '../util/which.js';
 
-/** Extra Chrome arguments for this platform: Termux has no Chromium sandbox (no setuid helper, no user namespaces). */
+/** Android: Termux has no Chromium sandbox (no setuid helper, no user namespaces) and no /dev/shm. */
+const ANDROID_ARGS = ['--no-sandbox', '--disable-dev-shm-usage'];
+/**
+ * Android: extra flags tried in turn when Chromium cannot open a page with the usual ones (a phone's Chromium builds
+ * differ, and Android limits what apps may do): the network service inside the browser process, then everything in one
+ * process. The first set that works is remembered (<data>/chrome-flags.json) and used for every render.
+ */
+export const ANDROID_FALLBACKS: readonly string[][] = [[], ['--enable-features=NetworkServiceInProcess2'], ['--single-process', '--no-zygote']];
+const flagsFile = () => path.join(dataDir(), 'chrome-flags.json');
+const sameFlags = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+function savedFlags(): string[] {
+  try {
+    const a = JSON.parse(fs.readFileSync(flagsFile(), 'utf8')).args;
+    // only a set from the list above: the file never adds anything else to Chrome's command line
+    return Array.isArray(a) && ANDROID_FALLBACKS.some((f) => sameFlags(f, a)) ? [...a] : [];
+  } catch {
+    return [];
+  }
+}
+function saveFlags(a: readonly string[]) {
+  try {
+    if (a.length) fs.writeFileSync(flagsFile(), JSON.stringify({ args: a }));
+    else fs.rmSync(flagsFile(), { force: true });
+  } catch {
+    // not remembered: the next check tries again
+  }
+}
+
+/** Extra Chrome arguments for this platform (Android: see ANDROID_ARGS, plus the flags that worked on this phone). */
 export function chromePlatformArgs(android = isAndroid()): string[] {
-  return android ? ['--no-sandbox'] : [];
+  return android ? [...ANDROID_ARGS, ...savedFlags()] : [];
+}
+
+/**
+ * Run `attempt` with extra Chrome flags: elsewhere once with none; on Android the remembered set first, then the other
+ * fallbacks, remembering the first that works. All failing: the first error (the one with the usual flags).
+ */
+export async function probeChrome<T>(attempt: (extra: string[]) => Promise<T>, android = isAndroid()): Promise<T> {
+  if (!android) return attempt([]);
+  const saved = savedFlags();
+  let first: unknown;
+  for (const extra of [saved, ...ANDROID_FALLBACKS.filter((f) => !sameFlags(f, saved))]) {
+    try {
+      const r = await attempt([...extra]);
+      if (!sameFlags(extra, saved)) saveFlags(extra);
+      return r;
+    } catch (e) {
+      first ??= e;
+    }
+  }
+  throw first;
+}
+
+/** The last error lines Chrome itself logged (e.g. "Network service crashed"), without the [pid:tid:time:ERROR:file] prefix. */
+export function chromeLogHint(log: string): string {
+  return log
+    .split('\n')
+    .filter((l) => /:(ERROR|FATAL):|crash/i.test(l))
+    .slice(-2)
+    .map((l) => l.replace(/^\[[^\]]*\]\s*/, '').trim().slice(0, 160))
+    .join(' / ');
 }
 
 function candidates(): string[] {
@@ -28,10 +87,14 @@ function candidates(): string[] {
   return ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'].map((n) => onPath(n)).filter((p): p is string => !!p);
 }
 
-/** An installed Chrome/Edge/Chromium, or null. HYPEFRAME_CHROME overrides the search. */
-export function findChrome(): string | null {
+/**
+ * An installed Chrome/Edge/Chromium, or null. HYPEFRAME_CHROME overrides the search. Android: the Linux mini Chromium
+ * once it was set up (`hypeframe chromium`: the user's way out when Termux's own cannot render), else Termux's.
+ */
+export function findChrome(android = isAndroid()): string | null {
   const forced = process.env.HYPEFRAME_CHROME;
   if (forced) return fs.existsSync(forced) ? forced : null;
+  if (android && linuxChromiumReady()) return chromiumWrapper();
   return candidates().find((p) => fs.existsSync(p)) || null;
 }
 
@@ -76,6 +139,8 @@ export interface ChromeInfo {
   avc: boolean;
   /** VP9 with alpha (transparent clips). Headless Chrome on Windows, for one, has none. */
   transparent: boolean;
+  /** Android: the fallback flags this phone's Chromium needed (empty: none) */
+  extra?: string[];
 }
 
 export const softwareGpuArgs = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
@@ -101,10 +166,23 @@ const TRY_ENCODER = `async (c) => {
  * What this Chrome can do for HypeFrame renders, launched with the same GPU arguments as a render. The motion engine
  * waits forever when handed a transparent clip on a Chrome without VP9 alpha, so the engine must know up front.
  */
-export async function checkChrome(chrome: string, { gpu = false } = {}): Promise<ChromeInfo> {
+export async function checkChrome(chrome: string, { gpu = false, android = isAndroid() } = {}): Promise<ChromeInfo> {
+  return probeChrome(async (extra) => ({ ...(await checkOnce(chrome, gpu, android ? [...ANDROID_ARGS, ...extra] : [])), extra }), android);
+}
+
+async function checkOnce(chrome: string, gpu: boolean, platformArgs: string[]): Promise<ChromeInfo> {
   const srv = http.createServer((_q, r) => (r.writeHead(200, { 'content-type': 'text/html' }), r.end('<!doctype html><title>check</title>')));
   await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok));
-  const b = await puppeteer.launch({ executablePath: chrome, headless: true, protocolTimeout: 60_000, args: ['--no-first-run', '--disable-extensions', ...(gpu ? [] : softwareGpuArgs), ...chromePlatformArgs()] });
+  let b: Awaited<ReturnType<typeof puppeteer.launch>>;
+  try {
+    b = await puppeteer.launch({ executablePath: chrome, headless: true, protocolTimeout: 60_000, args: ['--no-first-run', '--disable-extensions', ...(gpu ? [] : softwareGpuArgs), ...platformArgs] });
+  } catch (e) {
+    srv.close();
+    throw e;
+  }
+  // what Chrome logs on its own (a crashed network service, a GPU process that gave up) goes with the error
+  let log = '';
+  b.process()?.stderr?.on('data', (d) => (log = (log + d).slice(-8000)));
   try {
     const p = await b.newPage();
     await p.goto(`http://127.0.0.1:${(srv.address() as AddressInfo).port}/`);
@@ -118,6 +196,9 @@ export async function checkChrome(chrome: string, { gpu = false } = {}): Promise
       avc: await attempt({ codec: 'avc1.42001f', width: 320, height: 568, bitrate: 1e6, framerate: 30 }),
       transparent: await attempt({ codec: 'vp09.00.10.08', width: 320, height: 568, bitrate: 1e6, framerate: 30, alpha: 'keep' }),
     };
+  } catch (e) {
+    const hint = chromeLogHint(log);
+    throw hint ? new Error(`${(e as Error).message} · Chrome: ${hint}`) : e;
   } finally {
     await b.close().catch(() => undefined);
     srv.close();

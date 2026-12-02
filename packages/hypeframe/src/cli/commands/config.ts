@@ -8,6 +8,7 @@ import { log } from '../../ui/log.js';
 import { color } from '../../ui/theme.js';
 import { table } from '../../util/format.js';
 import { webOrigin } from '../../engine/pairing.js';
+import { isAndroid } from '../../util/which.js';
 import type { Args } from '../args.js';
 
 function print() {
@@ -51,7 +52,8 @@ export async function config(args: Args) {
   const s = resolveSettings();
   const name = await p.text({ message: t('config.name'), initialValue: s.name, validate: (v) => (v && v.trim() ? undefined : '—') });
   if (p.isCancel(name)) return;
-  const gpu = await p.confirm({ message: t('config.gpu'), initialValue: s.gpu });
+  // (phones: not asked, Termux's Chromium cannot use the phone's GPU; see resolveSettings)
+  const gpu = isAndroid() ? false : await p.confirm({ message: t('config.gpu'), initialValue: s.gpu });
   if (p.isCancel(gpu)) return;
   const language = await p.select({
     message: t('config.language'),

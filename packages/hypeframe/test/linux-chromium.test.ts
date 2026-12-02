@@ -11,7 +11,8 @@ import { test } from 'node:test';
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-lchrome-'));
 process.env.HYPEFRAME_DIR = DIR;
 const { linuxCommand, prepareLinuxChromium, linuxChromiumReady, chromiumWrapper, CHROMIUM_DISTRO } = await import('../src/agent/linux.js');
-const { prepareChrome } = await import('../src/render/chrome.js');
+const chromeMod = await import('../src/render/chrome.js');
+const { prepareChrome } = chromeMod;
 
 test('a command can run in the Debian container of the Linux mini', () => {
   const [cmd, args] = linuxCommand('/bin/true', [], {}, CHROMIUM_DISTRO);
@@ -38,6 +39,22 @@ test('setting Chromium up: Debian container (made once), then apt install chromi
     });
     assert.deepEqual(calls, ['cek', 'install debian', 'apt']);
     assert.equal(linuxChromiumReady(), true);
+  } finally {
+    process.env.PATH = old;
+  }
+});
+
+test("once set up with `hypeframe chromium`, the Linux mini Chromium is used on Android even when Termux's own is there", (t) => {
+  if (process.platform !== 'linux' && process.platform !== 'android') return t.skip('PATH search is for Linux and Android');
+  const { findChrome } = chromeMod;
+  const bin = fs.mkdtempSync(path.join(DIR, 'termux-'));
+  fs.writeFileSync(path.join(bin, 'chromium-browser'), '#!/bin/sh\n', { mode: 0o755 });
+  const old = process.env.PATH;
+  process.env.PATH = bin;
+  try {
+    assert.equal(linuxChromiumReady(), true);
+    assert.equal(findChrome(true), chromiumWrapper());
+    assert.equal(findChrome(false), path.join(bin, 'chromium-browser'));
   } finally {
     process.env.PATH = old;
   }

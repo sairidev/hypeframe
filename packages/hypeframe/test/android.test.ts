@@ -42,6 +42,61 @@ test('on Android Chromium starts without its sandbox (there is none in Termux); 
   assert.deepEqual(chromePlatformArgs(false), []);
 });
 
+test('Android: Chrome that cannot open a page with the usual flags is tried with safer ones; the set that works is remembered for renders', async () => {
+  const { probeChrome, ANDROID_FALLBACKS } = await import('../src/render/chrome.js');
+  const works = ANDROID_FALLBACKS[2];
+  const tried: string[][] = [];
+  const r = await probeChrome(async (extra) => {
+    tried.push(extra);
+    if (extra.join() !== works.join()) throw new Error('net::ERR_ABORTED at http://127.0.0.1:39167/');
+    return 'ok';
+  }, true);
+  assert.equal(r, 'ok');
+  assert.deepEqual(tried, ANDROID_FALLBACKS.slice(0, 3));
+  // remembered: renders start Chrome with it, and the next check tries it first
+  assert.deepEqual(chromePlatformArgs(true).slice(-works.length), works);
+  tried.length = 0;
+  await probeChrome(async (extra) => (tried.push(extra), 'ok'), true);
+  assert.deepEqual(tried, [works]);
+});
+
+test('Android: when no flags help, the error is the first failure; elsewhere Chrome is tried once, as it is', async () => {
+  const { probeChrome, ANDROID_FALLBACKS } = await import('../src/render/chrome.js');
+  let n = 0;
+  await assert.rejects(
+    probeChrome(async () => {
+      n++;
+      throw new Error(`gagal ${n}`);
+    }, true),
+    /gagal 1/,
+  );
+  assert.equal(n, ANDROID_FALLBACKS.length);
+  n = 0;
+  await assert.rejects(
+    probeChrome(async () => {
+      n++;
+      throw new Error('x');
+    }, false),
+    /x/,
+  );
+  assert.equal(n, 1);
+});
+
+test("a Chrome failure carries what Chrome itself logged (its error line, without the log prefix)", async () => {
+  const { chromeLogHint } = await import('../src/render/chrome.js');
+  const log = '[1:2:1202/164512.123:INFO:x.cc(1)] hello\n[1:2:1202/164512.124:ERROR:network_service_instance_impl.cc(612)] Network service crashed, restarting service.\n';
+  assert.equal(chromeLogHint(log), 'Network service crashed, restarting service.');
+  assert.equal(chromeLogHint('DevTools listening on ws://127.0.0.1:1/x\n'), '');
+});
+
+test("Android: the GPU setting is off (Termux's Chromium cannot reach the phone's GPU)", async () => {
+  const { saveSettings, resolveSettings } = await import('../src/config/settings.js');
+  saveSettings({ gpu: true });
+  assert.equal(resolveSettings({}, true).gpu, false);
+  assert.equal(resolveSettings({ gpu: true }, true).gpu, false);
+  assert.equal(resolveSettings({}, false).gpu, true);
+});
+
 test('on Android without Chromium the error names the pkg command instead of trying a download', async () => {
   const old = process.env.HYPEFRAME_CHROME;
   process.env.HYPEFRAME_CHROME = path.join(DIR, 'tidak-ada');
