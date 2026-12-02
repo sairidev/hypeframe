@@ -69,7 +69,9 @@ mencocokkannya dengan `SHA256SUMS`, menaruhnya di `~/.hypeframe/bin`, lalu menam
 **Tidak perlu Node.js.** Setelah itu buka terminal baru dan ketik `hypeframe`. Untuk versi tertentu:
 `HYPEFRAME_VERSION=0.3.0` (bash: `curl … | HYPEFRAME_VERSION=0.3.0 bash`). Untuk memperbarui: `hypeframe update`.
 
-**Android** (di [Termux dari F-Droid](https://f-droid.org/packages/com.termux/); Termux di Play Store sudah lama)
+**Android** (di Termux dari [F-Droid](https://f-droid.org/packages/com.termux/), disarankan, atau
+[Google Play](https://play.google.com/store/apps/details?id=com.termux), Android 11 ke atas; keduanya tidak bisa saling
+menimpa, jadi hapus yang satu sebelum memasang yang lain)
 
 ```bash
 pkg install -y curl && curl -fsSL https://hype-frame.com/install | bash

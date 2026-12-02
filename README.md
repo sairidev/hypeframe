@@ -71,7 +71,9 @@ The installer downloads a single `hypeframe` program from
 `hypeframe`. To pick a version: `HYPEFRAME_VERSION=0.3.0` (bash: `curl … | HYPEFRAME_VERSION=0.3.0 bash`). To update
 later: `hypeframe update`.
 
-**Android** (in [Termux from F-Droid](https://f-droid.org/packages/com.termux/); the Play Store build is outdated)
+**Android** (in Termux from [F-Droid](https://f-droid.org/packages/com.termux/), recommended, or
+[Google Play](https://play.google.com/store/apps/details?id=com.termux), Android 11 and newer; the two builds cannot
+replace each other, so remove one before installing the other)
 
 ```bash
 pkg install -y curl && curl -fsSL https://hype-frame.com/install | bash
