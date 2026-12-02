@@ -5,6 +5,7 @@ import { installAgent } from '../../agent/install.js';
 import { watchOpenRequests } from '../../agent/linux.js';
 import { openOnPhone } from '../../util/open.js';
 import { isAndroid } from '../../util/which.js';
+import { runningPid } from '../../config/lock.js';
 import { loginAgent, type LoginIo } from '../../agent/login.js';
 import { fetchRegistry, isSupported, SUPPORTED_AGENTS } from '../../agent/registry.js';
 import { readInstalled, removeAgent } from '../../agent/store.js';
@@ -17,12 +18,25 @@ import type { Args } from '../args.js';
 const NAMES: Record<string, string> = { 'antigravity-acp': 'Antigravity', 'codex-acp': 'Codex', opencode: 'OpenCode' };
 export const agentName = (id: string) => NAMES[id] ?? readInstalled().find((a) => a.id === id)?.name ?? id;
 
-type State = 'none' | 'login' | 'ready';
+/** Short names people type: codex, antigravity (agy, gemini), opencode; anything else is taken as an id. */
+const ALIASES: Record<string, string> = { codex: 'codex-acp', antigravity: 'antigravity-acp', agy: 'antigravity-acp', gemini: 'antigravity-acp', opencode: 'opencode' };
+export const resolveAgentId = (name: string) => ALIASES[name.trim().toLowerCase()] ?? name.trim();
+
+/** The account each agent signs in with (shown in the menus). */
+const ACCOUNT: Record<string, Parameters<typeof t>[0]> = { 'antigravity-acp': 'agent.accountGoogle', 'codex-acp': 'agent.accountChatgpt', opencode: 'agent.accountOpencode' };
+
+export type State = 'none' | 'login' | 'ready';
 export function agentState(id: string): State {
   const a = readInstalled().find((x) => x.id === id);
   return !a ? 'none' : a.ready ? 'ready' : 'login';
 }
 const stateText = (s: State) => (s === 'ready' ? color.ok(t('agent.ready')) : s === 'login' ? color.warn(t('agent.needLogin')) : color.muted(t('agent.notInstalled')));
+/** "✔ ready from the web · Google account": state first, then the account the agent uses. */
+export function agentHint(id: string, s: State): string {
+  const mark = s === 'ready' ? '✔' : s === 'login' ? '▲' : '○';
+  const state = t(s === 'ready' ? 'agent.ready' : s === 'login' ? 'agent.needLogin' : 'agent.notInstalled');
+  return `${mark} ${state}${ACCOUNT[id] ? ` · ${t(ACCOUNT[id])}` : ''}`;
+}
 
 const io: LoginIo = {
   ask: async (label) => {
@@ -52,14 +66,14 @@ export function listAgents() {
     const a = readInstalled().find((x) => x.id === id);
     return a ? color.muted(` ${icon.dot} ${a.own ? t('agent.ownTag') : a.version}`) : '';
   };
-  console.log(table(ids().map((id) => [color.muted(agentName(id)), `${stateText(agentState(id))}${info(id)}`])));
+  console.log(table(ids().map((id) => [color.muted(agentName(id)), `${stateText(agentState(id))}${info(id)}${ACCOUNT[id] ? color.muted(` ${icon.dot} ${t(ACCOUNT[id])}`) : ''}`])));
   console.log(`\n  ${color.muted(t('agent.webHint'))}\n`);
 }
 
 /** `download`: the official download even when the agent is already on this computer. */
 export async function addAgent(id: string, download = false): Promise<boolean> {
   const known = isSupported(id) || (await fetchRegistry()).some((a) => a.id === id && a.distribution.local);
-  if (!known) return log.error(t('agent.unknown', { id, list: SUPPORTED_AGENTS.join(', ') })), false;
+  if (!known) return log.error(t('agent.unknown', { id, list: 'codex, antigravity, opencode' })), false;
   log.info(t('agent.installing', { name: agentName(id) }));
   let last = -10;
   const a = await installAgent(
@@ -91,13 +105,17 @@ export async function loginOne(id: string): Promise<boolean> {
       })
     : () => undefined;
   const ok = await loginAgent(id, io).finally(stop);
-  if (ok) log.ok(t('agent.loggedIn', { name: agentName(id) }));
-  else log.warn(t('agent.loginFailed', { name: agentName(id) }));
+  if (ok) {
+    log.ok(t('agent.loggedIn', { name: agentName(id) }));
+    // what to do next, in the user's words: the engine must run, then the web's Assistant page
+    log.detail(t(runningPid() ? 'agent.nextRunning' : 'agent.nextStart', { name: agentName(id) }));
+  } else log.warn(t('agent.loginFailed', { name: agentName(id) }));
   return ok;
 }
 
 export async function agentCommand(args: Args) {
-  const [sub, id] = args.rest;
+  const [sub, raw] = args.rest;
+  const id = raw ? resolveAgentId(raw) : raw;
   if (!sub || sub === 'list') return listAgents();
   if (!id) return log.error('hypeframe agent add|login|remove <id>');
   if (sub === 'add') return void (await addAgent(id, args.flags.download === true));
@@ -109,23 +127,24 @@ export async function agentCommand(args: Args) {
     removeAgent(id);
     return log.ok(t('agent.removed', { name: agentName(id) }));
   }
-  log.error('hypeframe agent list|add|login|remove <id>');
+  log.error('hypeframe agent list|add|login|remove codex|antigravity|opencode');
 }
 
-/** ✦ AI assistant submenu. */
+/** ✦ AI assistant submenu: each agent with its state and the account it uses; plain actions; removing asks first. */
 export async function agentMenu() {
   for (;;) {
     const choice = await p.select<string>({
       message: t('agent.menuQuestion'),
-      options: [...ids().map((id) => ({ value: id, label: agentName(id), hint: t(agentState(id) === 'ready' ? 'agent.ready' : agentState(id) === 'login' ? 'agent.needLogin' : 'agent.notInstalled') })), { value: '', label: color.muted(t('agent.back')) }],
+      options: [...ids().map((id) => ({ value: id, label: agentName(id), hint: agentHint(id, agentState(id)) })), { value: '', label: color.muted(t('agent.back')) }],
     });
     if (p.isCancel(choice) || !choice) return;
     const state = agentState(choice);
     const action = await p.select<string>({
-      message: agentName(choice),
+      message: `${agentName(choice)} · ${agentHint(choice, state)}`,
       options: [
         ...(state === 'none' ? [{ value: 'add', label: t('agent.add') }] : []),
-        ...(state !== 'none' ? [{ value: 'login', label: t('agent.login') }] : []),
+        ...(state === 'login' ? [{ value: 'login', label: t('agent.loginNow') }] : []),
+        ...(state === 'ready' ? [{ value: 'login', label: t('agent.login') }] : []),
         ...(state !== 'none' ? [{ value: 'remove', label: t('agent.remove') }] : []),
         { value: '', label: color.muted(t('agent.back')) },
       ],
@@ -134,7 +153,10 @@ export async function agentMenu() {
     try {
       if (action === 'add') await addAgent(choice);
       if (action === 'login') await loginOne(choice);
-      if (action === 'remove') (removeAgent(choice), log.ok(t('agent.removed', { name: agentName(choice) })));
+      if (action === 'remove') {
+        const sure = await p.confirm({ message: t('agent.removeAsk', { name: agentName(choice) }), initialValue: false });
+        if (sure === true) (removeAgent(choice), log.ok(t('agent.removed', { name: agentName(choice) })));
+      }
     } catch (e) {
       log.error((e as Error).message);
     }

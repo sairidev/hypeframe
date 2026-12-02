@@ -60,7 +60,13 @@ node_ok() {
   case "$major$minor" in *[!0-9]* | '') return 1 ;; esac
   [ "$major" -gt 20 ] || { [ "$major" -eq 20 ] && [ "$minor" -ge 3 ]; }
 }
-android() { [ -n "${TERMUX_VERSION:-}" ] || [ "$(uname -o 2>/dev/null)" = Android ]; }
+android() { termux || [ "$(uname -o 2>/dev/null)" = Android ]; }
+# Termux: TERMUX_VERSION, or its data folder (the F-Droid and the Google Play build are both com.termux)
+termux() {
+  [ -n "${TERMUX_VERSION:-}" ] && return 0
+  case "${PREFIX:-}" in */com.termux/*) return 0 ;; esac
+  return 1
+}
 # npm install -g hypeframe. On Android without install scripts: ffmpeg-static has no Android build (its download step
 # would fail the whole install); the engine uses the system ffmpeg there instead.
 npm_install() {
@@ -119,7 +125,7 @@ termux_install() {
   printf '  %s✦ HypeFrame Web: https://hype-frame.com%s\n\n' "$VIOLET" "$NC"
   exit 0
 }
-if [ -n "${TERMUX_VERSION:-}" ]; then termux_install; fi
+if termux; then termux_install; fi
 
 os="$(uname -s)"
 arch="$(uname -m)"

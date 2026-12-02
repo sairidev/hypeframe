@@ -1,8 +1,9 @@
 // `hypeframe start`: pair when needed, connect to the gateway, run the local render service, prepare Chrome in the
 // background. Runs until Ctrl+C (or the device is disconnected on the web).
 import crypto from 'node:crypto';
+import readline from 'node:readline';
 import { EngineError, type Capabilities } from '../../../../protocol/src/index.js';
-import { createAgentService } from '../../agent/service.js';
+import { createAgentService, type AgentEvent } from '../../agent/service.js';
 import { bridgeLaunch } from '../../agent/mcp-bridge.js';
 import { readAccount, saveAccount, maskEmail } from '../../config/account.js';
 import { AlreadyRunning, singleInstance } from '../../config/lock.js';
@@ -16,6 +17,7 @@ import { checkChrome, prepareChrome } from '../../render/chrome.js';
 import { prepareFfmpeg } from '../../render/ffmpeg.js';
 import { createJobRunner, type JobRunner } from '../../render/job.js';
 import { createPage } from '../../render/page.js';
+import { runRelayJob } from '../../render/relay.js';
 import { createRenderService, type JobRecord } from '../../render/service.js';
 import { banner } from '../../ui/banner.js';
 import { t } from '../../ui/locale.js';
@@ -26,6 +28,42 @@ import { openOnPhone, openUrl, PAIRING_LINK } from '../../util/open.js';
 import { isAndroid } from '../../util/which.js';
 import { watchOpenRequests } from '../../agent/linux.js';
 import type { Args } from '../args.js';
+
+/** A message in one line, at most 80 characters, for the terminal. */
+const preview = (s: string) => {
+  const one = s.replace(/\s+/g, ' ').trim();
+  return one.length > 80 ? `${one.slice(0, 79)}…` : one;
+};
+
+/** What an agent did, as one line in the terminal (and the log file). */
+export function logAgentEvent(e: AgentEvent) {
+  const a = color.ai(e.agent);
+  switch (e.type) {
+    case 'starting':
+      return log.info(t('agentLog.starting', { agent: a }));
+    case 'ready':
+      return log.ok(t('agentLog.ready', { agent: a, sec: seconds(e.ms) }));
+    case 'chat':
+      return log.info(t(e.resumed ? 'agentLog.chatResumed' : 'agentLog.chat', { agent: a }));
+    case 'message':
+      return log.info(t('agentLog.message', { agent: a, text: preview(e.text) }));
+    case 'done':
+      if (e.reason === 'cancelled') return log.detail(t('agentLog.cancelled', { agent: a }));
+      return log.ok(t('agentLog.done', { agent: a, sec: seconds(e.ms) }));
+    case 'error':
+      return log.warn(t('agentLog.error', { agent: a, message: e.message }));
+    case 'tool':
+      return e.ok ? log.detail(t('agentLog.tool', { agent: e.agent, tool: e.tool })) : log.warn(t('agentLog.toolFailed', { agent: a, tool: e.tool }));
+    case 'permission':
+      return log.info(e.command ? t('agentLog.permissionCmd', { agent: a, command: preview(e.command) }) : t('agentLog.permission', { agent: a, title: preview(e.title) }));
+    case 'answer':
+      return log.detail(t(e.allowed ? 'agentLog.allowed' : 'agentLog.refused'));
+    case 'option':
+      return log.detail(t('agentLog.option', { agent: e.agent, what: e.what, value: e.value }));
+    case 'stopped':
+      return log.warn(t('agentLog.stopped', { agent: a, code: String(e.code) }));
+  }
+}
 
 export async function pairDevice(s: ReturnType<typeof resolveSettings>, noBrowser = false) {
   const a = await pair({
@@ -82,6 +120,7 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
     port: () => servicePort,
     bridge: bridgeLaunch(),
     onToolError: (e) => log.warn(t(e === 'tab' ? 'agent.toolNoTab' : 'agent.toolNoAnswer')),
+    onEvent: (e) => logAgentEvent(e),
   });
   // Android: an agent in the Linux mini that asks to open a link (a login that expired) gets the phone's browser
   if (isAndroid())
@@ -97,6 +136,7 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
   const page = createPage({ web: s.web, cacheDir: cache });
   let runner: JobRunner | null = null;
   const started = new Map<string, number>();
+  const renders = { done: 0, failed: 0 };
   const service = await createRenderService({
     folder: renderDir(),
     key,
@@ -110,9 +150,11 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
       } else if (event === 'done') {
         log.ok(t('render.jobDone', { sec: seconds(Date.now() - (started.get(j.job) ?? Date.now())), size: bytes(j.hasilUkuran ?? 0) }));
         started.delete(j.job);
+        renders.done++;
       } else if (event === 'failed') {
         log.warn(t('render.jobFailed', { reason: j.galat || '?' }));
         started.delete(j.job);
+        renders.failed++;
       } else if (event === 'cancelled') {
         log.detail(t('render.jobCancelled'));
         started.delete(j.job);
@@ -127,6 +169,24 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
       return { port: service.port, kunci: key, versi: VERSION };
     },
     ...agents.work,
+    // a render asked from another device of the account: the gateway holds the package, this engine renders it
+    'render.relai': async (c) => {
+      const str = (k: string) => (typeof c[k] === 'string' ? (c[k] as string) : '');
+      const job = { job: str('job'), tiket: str('tiket'), jumlah: Number(c.jumlah) || 0, ukuran: Number(c.ukuran) || 0, sha256: str('sha256'), alamat: str('alamat') };
+      void runRelayJob(job, {
+        localUrl: `http://127.0.0.1:${service.port}`,
+        token: account.token,
+        gateway: s.gateway,
+        onStep: (stepName, detail) => {
+          if (stepName === 'fetching') log.info(t('relay.fetching', { size: detail ?? '' }));
+          else if (stepName === 'sending') log.info(t('relay.sending'));
+          else if (stepName === 'done') log.ok(t('relay.done', { size: detail ?? '' }));
+          else if (stepName === 'failed') log.warn(t('relay.failed', { reason: detail ?? '?' }));
+          else if (stepName === 'cancelled') log.detail(t('relay.cancelled'));
+        },
+      });
+      return {};
+    },
   });
   const engineConn = new Connection({ gateway: s.gateway, token: account.token, info: { versi: VERSION, os: osName(), nama: s.name, kemampuan: capabilities, portLokal: service.port }, handler });
   conn = engineConn;
@@ -139,14 +199,41 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
     conn?.news('status', { kemampuan: capabilities });
   }, 30_000).unref();
   let connectedBefore = false;
+  let renderNote = '';
   engineConn.on('connected', () => {
     if (connectedBefore) log.ok(t('engine.reconnected'));
     else {
       log.ok(t('engine.ready'));
+      // which assistants the web can use from here
+      const ready = (capabilities.agen ?? []).filter((a) => a.siap).map((a) => a.nama);
+      if (ready.length) log.ok(t('engine.agentsReady', { list: ready.join(', ') }));
+      else log.detail(t('engine.agentsNone'));
       log.detail(t('engine.stopHint'));
+      if (process.stdin.isTTY) log.detail(t('engine.statusHint'));
     }
     connectedBefore = true;
   });
+
+  // Enter (in a terminal) prints the status now: connection, render, assistants, chats, renders today
+  if (process.stdin.isTTY) {
+    const rl = readline.createInterface({ input: process.stdin, terminal: false });
+    rl.on('line', () => {
+      const act = agents.activity();
+      const ready = (capabilities.agen ?? []).filter((a) => a.siap).map((a) => a.nama);
+      console.log('');
+      console.log(`  ${color.bold(t('statusNow.title'))}`);
+      console.log(
+        table([
+          [color.muted(t('statusNow.connection')), engineConn.connected ? color.ok(t('statusNow.connected')) : color.warn(t('statusNow.offline'))],
+          [color.muted(t('statusNow.render')), capabilities.render ? color.ok(t('statusNow.renderReady', { chrome: capabilities.chrome ?? '' })) : color.warn(`${t('statusNow.renderNot')}${renderNote ? ` · ${renderNote}` : ''}`)],
+          [color.muted(t('statusNow.renders')), t('statusNow.rendersValue', { done: renders.done, failed: renders.failed, running: started.size })],
+          [color.muted(t('statusNow.agents')), ready.length ? ready.join(', ') : color.muted(t('statusNow.none'))],
+          [color.muted(t('statusNow.chats')), t('statusNow.chatsValue', { chats: act.chats, working: act.working })],
+        ]),
+      );
+      console.log('');
+    });
+  }
   engineConn.on('disconnected', () => log.warn(t('engine.lost')));
   engineConn.on('revoked', () => {
     log.warn(t('engine.revoked'));
@@ -183,6 +270,7 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
       engineConn.news('status', { kemampuan: capabilities });
       log.ok(t('render.ready', { chrome: info.version, extra: info.transparent ? '' : t('render.noAlpha') }));
     } catch (e) {
+      renderNote = (e as Error).message.slice(0, 120);
       log.warn(t('render.notYet', { reason: (e as Error).message }));
       setTimeout(prepareRender, 10 * 60_000).unref();
     }

@@ -39,7 +39,23 @@ export interface AgentServiceOptions {
   newsMs?: number;
   /** an agent's HypeFrame tool call did not reach a web tab: 'tab' | 'terputus' | 'waktu' (shown in the terminal) */
   onToolError?: (error: string) => void;
+  /** what the agents do, for the terminal log (agent = the agent's name) */
+  onEvent?: (e: AgentEvent) => void;
 }
+
+/** One thing an agent did, reported to the terminal so the person running the engine can follow along. */
+export type AgentEvent =
+  | { type: 'starting'; agent: string }
+  | { type: 'ready'; agent: string; ms: number }
+  | { type: 'chat'; agent: string; resumed: boolean }
+  | { type: 'message'; agent: string; text: string }
+  | { type: 'done'; agent: string; reason: string; ms: number }
+  | { type: 'error'; agent: string; message: string }
+  | { type: 'tool'; agent: string; tool: string; ok: boolean }
+  | { type: 'permission'; agent: string; title: string; command?: string }
+  | { type: 'answer'; agent: string; allowed: boolean }
+  | { type: 'option'; agent: string; what: string; value: string }
+  | { type: 'stopped'; agent: string; code: number | null };
 
 const MAX_NEWS = 180 * 1024;
 /** tool arguments sent on to the tab: the gateway refuses messages over 256 KB */
@@ -197,10 +213,18 @@ function readHistory(file: string): { update: unknown[]; potong: boolean } {
 
 export function createAgentService(o: AgentServiceOptions) {
   const key = crypto.randomBytes(24).toString('base64url');
-  /** routeId -> the tab that runs this session's HypeFrame tools (and the project folder it belongs to) */
-  const routes = new Map<string, { dari: string; tab: string; alat: unknown[]; projectId: string }>();
+  /** routeId -> the tab that runs this session's HypeFrame tools (and the project folder and agent it belongs to) */
+  const routes = new Map<string, { dari: string; tab: string; alat: unknown[]; projectId: string; agentId: string }>();
   const sessionRoute = new Map<string, string>();
   const permissions = new Map<string, (optionId: string | null) => void>();
+  // terminal reports: the agent's name, when each turn began, what each permission request offered
+  let stopping = false;
+  const emit = (e: AgentEvent) => {
+    if (!stopping) o.onEvent?.(e);
+  };
+  const nameOf = (agentId: string | null) => (agentId ? (readInstalled().find((a) => a.id === agentId)?.name ?? agentId) : '?');
+  const turnStart = new Map<string, number>();
+  const asked = new Map<string, { agent: string; options: { optionId: string; kind: string }[] }>();
   /** sessionId -> its history file */
   const histories = new Map<string, string>();
 
@@ -241,12 +265,15 @@ export function createAgentService(o: AgentServiceOptions) {
     onPermission: (sessionId, req, info) =>
       new Promise((ok) => {
         const id = `i${crypto.randomBytes(6).toString('hex')}`;
-        const done = (v: string | null) => (permissions.delete(id), ok(v));
+        const done = (v: string | null) => (permissions.delete(id), asked.delete(id), ok(v));
         permissions.set(id, done);
+        const agent = nameOf(sessions.agentOf(sessionId));
+        asked.set(id, { agent, options: req.options });
+        emit({ type: 'permission', agent, title: String(req.toolCall.title ?? ''), ...(commandText(req) ? { command: commandText(req) } : {}) });
         setTimeout(() => permissions.has(id) && done(null), 5 * 60_000).unref();
         control(sessionId, { izin: { id, judul: String(req.toolCall.title ?? ''), jenis: String(req.toolCall.kind ?? ''), perintah: commandText(req), wajibTanya: info.mustAsk, opsi: req.options } });
       }),
-    onExit: (agentId, code) => o.conn.news('agen', { agentId, berhenti: code }),
+    onExit: (agentId, code) => (o.conn.news('agen', { agentId, berhenti: code }), emit({ type: 'stopped', agent: nameOf(agentId), code })),
     flushMs: o.flushMs ?? 100,
   });
 
@@ -260,10 +287,17 @@ export function createAgentService(o: AgentServiceOptions) {
       const a = readInstalled().find((x) => x.id === agentId);
       if (!a) throw new Error('Agen belum dipasang di mesin ini.');
       if (!a.ready) throw new Error('Agen belum masuk akun di mesin ini.');
+      // starting an agent can take a while (a first npx run, the Linux mini on a phone): say so
+      const fresh = !sessions.running().includes(agentId);
+      const t0 = Date.now();
+      if (fresh) emit({ type: 'starting', agent: a.name });
       const { sessionId, dimuat, routeId, opsi } = await sessions.open({ agentId, projectId, resumeId: text(c, 'resume') || undefined });
+      if (fresh) emit({ type: 'ready', agent: a.name, ms: Date.now() - t0 });
+      // a live chat picked up again (reload, reconnect) is not news
+      if (dimuat !== 'hidup') emit({ type: 'chat', agent: a.name, resumed: dimuat === 'load' });
       const alat = Array.isArray(c.alat) ? c.alat : undefined;
       const r = routes.get(routeId);
-      if (!r) routes.set(routeId, { dari: c.dari, tab, alat: alat ?? [], projectId });
+      if (!r) routes.set(routeId, { dari: c.dari, tab, alat: alat ?? [], projectId, agentId });
       else {
         // a live session re-attached: the tools move only to the same browser tab (reload / reconnect)
         if (tab && r.tab === tab) r.dari = c.dari;
@@ -282,14 +316,22 @@ export function createAgentService(o: AgentServiceOptions) {
       if (r) (r.dari = c.dari), (r.tab = text(c, 'tab') || r.tab);
       const file = histories.get(sessionId);
       if (file) record(file, packUpdates([{ sessionUpdate: 'user_message_chunk', content: { type: 'text', text: text(c, 'teks') } }]).flat());
+      const agent = nameOf(sessions.agentOf(sessionId));
+      emit({ type: 'message', agent, text: text(c, 'teks').slice(0, 200) });
+      turnStart.set(sessionId, Date.now());
+      const took = () => Date.now() - (turnStart.get(sessionId) ?? Date.now());
       sessions.prompt(sessionId, text(c, 'teks')).then(
-        (res) => control(sessionId, { selesai: res.stopReason }),
-        (e: Error) => control(sessionId, { galat: e.message.slice(0, 300) }),
+        (res) => (emit({ type: 'done', agent, reason: String(res.stopReason), ms: took() }), control(sessionId, { selesai: res.stopReason })),
+        (e: Error) => (emit({ type: 'error', agent, message: e.message.slice(0, 300) }), control(sessionId, { galat: e.message.slice(0, 300) })),
       );
       return {};
     },
     'agen.izin': async (c: Command) => {
-      permissions.get(text(c, 'izinId'))?.(typeof c.optionId === 'string' ? c.optionId : null);
+      const izinId = text(c, 'izinId');
+      const optionId = typeof c.optionId === 'string' ? c.optionId : null;
+      const q = asked.get(izinId);
+      if (q && permissions.has(izinId)) emit({ type: 'answer', agent: q.agent, allowed: !!q.options.find((x) => x.optionId === optionId)?.kind?.startsWith('allow') });
+      permissions.get(izinId)?.(optionId);
       return {};
     },
     'agen.batal': async (c: Command) => {
@@ -301,7 +343,9 @@ export function createAgentService(o: AgentServiceOptions) {
     'agen.opsi': async (c: Command) => {
       const macam = text(c, 'macam');
       if (!['model', 'mode', 'opsi'].includes(macam)) throw new Error('Pilihan tidak dikenal.');
-      return sessions.setOption(text(c, 'sessionId'), { jenis: macam, id: text(c, 'id'), nilai: text(c, 'nilai') });
+      const r = await sessions.setOption(text(c, 'sessionId'), { jenis: macam, id: text(c, 'id'), nilai: text(c, 'nilai') });
+      emit({ type: 'option', agent: nameOf(sessions.agentOf(text(c, 'sessionId'))), what: macam === 'opsi' ? text(c, 'id') : macam, value: text(c, 'nilai') });
+      return r;
     },
     /** The saved history of a chat in this project folder (also after the engine restarted). */
     'agen.riwayat': async (c: Command) => {
@@ -375,16 +419,19 @@ export function createAgentService(o: AgentServiceOptions) {
         return ok({ tools: target ? [...target.alat, FILE_TOOL] : [] }), true;
       case 'tools/call': {
         if (!target) return o.onToolError?.('tab'), ok({ isError: true, content: [{ type: 'text', text: NOT_OPEN }] }), true;
-        if (msg.params?.name === FILE_TOOL.name) return ok(await sendFile(target, target.projectId, msg.params?.arguments)), true;
-        const body = { nama: String(msg.params?.name ?? ''), arg: msg.params?.arguments ?? {} };
-        if (bytes(body) > MAX_TOOL_ARGS) return ok({ isError: true, content: [{ type: 'text', text: `The arguments of ${body.nama} are too large to send to HypeFrame Web (over 200 KB). Split the work into smaller steps.` }] }), true;
+        const tool = String(msg.params?.name ?? '');
+        const agent = nameOf(target.agentId);
+        const answered = (result: { isError: boolean; content: unknown[] }) => (emit({ type: 'tool', agent, tool, ok: !result.isError }), ok(result), true);
+        if (tool === FILE_TOOL.name) return answered(await sendFile(target, target.projectId, msg.params?.arguments));
+        const body = { nama: tool, arg: msg.params?.arguments ?? {} };
+        if (bytes(body) > MAX_TOOL_ARGS) return answered({ isError: true, content: [{ type: 'text', text: `The arguments of ${body.nama} are too large to send to HypeFrame Web (over 200 KB). Split the work into smaller steps.` }] });
         const a = await o.conn.request(target.dari, 'alat', body);
         if (a.ok === false) {
           const error = String(a.error) in ERRORS ? String(a.error) : 'tab';
           o.onToolError?.(error);
-          return ok({ isError: true, content: [{ type: 'text', text: ERRORS[error] }] }), true;
+          return answered({ isError: true, content: [{ type: 'text', text: ERRORS[error] }] });
         }
-        return ok({ isError: !!a.isError, content: Array.isArray(a.content) ? a.content : [] }), true;
+        return answered({ isError: !!a.isError, content: Array.isArray(a.content) ? a.content : [] });
       }
       default:
         return reply(res, 200, { jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: `Method not found: ${msg.method}` } }), true;
@@ -399,5 +446,11 @@ export function createAgentService(o: AgentServiceOptions) {
       .map((a) => ({ id: a.id, nama: a.name, siap: a.ready === true }));
   }
 
-  return { work, route, capabilities, key, stop: () => (clearInterval(ticker), sessions.stopAll()) };
+  /** For the status shown in the terminal: open chats, chats working on a message, agents running. */
+  function activity() {
+    return { chats: sessions.count(), working: sessions.working(), agents: sessions.running().map((id) => nameOf(id)) };
+  }
+
+  // stopping the engine stops every agent: that is not news
+  return { work, route, capabilities, activity, key, stop: () => ((stopping = true), clearInterval(ticker), sessions.stopAll()) };
 }

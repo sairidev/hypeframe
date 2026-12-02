@@ -3,6 +3,42 @@
 All notable changes to the `hypeframe` npm package. Versions follow [semver](https://semver.org); before 1.0 a minor
 version may change commands.
 
+## 0.8.0 — 2026-12-02
+
+### Added
+
+- Render from another device: when HypeFrame Web is open on a different device than the engine (the engine on a
+  laptop, the web on a phone, or the other way round), saving a video or a code clip on the engine goes through the
+  gateway: the web uploads the project there, the engine fetches it, renders it with its own render service (which
+  checks the ticket with its own key, so the gateway cannot forge a job), reports the progress and sends the video
+  back in parts. Up to 200 MB per project and 400 MB per video, one such render per account at a time; the files at the gateway are
+  removed once the video is downloaded, cancelled or after 3 hours. The terminal says when such a render arrives, is
+  sent back, fails or is cancelled.
+- The installer recognises Termux by its `com.termux` folder too, not only by `TERMUX_VERSION` (towards the Google Play
+  build of Termux).
+
+### Changed
+
+- A simpler menu for everyday users: Start the engine, Open HypeFrame Web, AI assistant, Settings, Help &
+  maintenance, Exit. Checks, updates, render tests, history, cleaning up and problem reports moved under Help &
+  maintenance; name, language, GPU, starting automatically and the account under Settings. Hints say in plain words
+  what is missing ("connects your account first", "no agent yet").
+- The AI assistant menu shows each agent's state with a mark (✔ ready, ▲ needs login, ○ not installed) and the
+  account it signs in with (Google, ChatGPT Plus/Pro, a provider you choose), asks before removing one, and after a
+  login says what to do next.
+
+### Added
+
+- A first-run guide, shown once: language, HypeFrame account, an AI assistant, starting automatically (or, on a phone,
+  keeping Termux awake), then the engine. Every step can be skipped; it is under Help & maintenance afterwards.
+- Short agent names in commands: `hypeframe agent add codex` (also `antigravity`, `agy`, `gemini`, `opencode`).
+- After `hypeframe start` the terminal follows the AI assistants too: an agent starting and ready, a chat opened
+  from HypeFrame Web, each message (one short line), the HypeFrame tools it uses, permission requests and the answer,
+  a model or mode changed, done (with the time taken) or an error, and an agent that stopped. On start it lists the
+  assistants that are ready.
+- Press Enter while the engine runs to see the status now: connection, render, renders since start, AI assistants
+  and open chats.
+
 ## 0.6.1 — 2026-12-02
 
 ### Fixed

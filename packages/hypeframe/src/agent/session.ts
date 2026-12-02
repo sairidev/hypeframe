@@ -132,6 +132,16 @@ export class AgentSessions {
     return [...this.procs.keys()];
   }
 
+  /** Open chats (sessions of running agents). */
+  count(): number {
+    return this.sessions.size;
+  }
+
+  /** Chats working on a message right now. */
+  working(): number {
+    return this.prompting.size;
+  }
+
   private process(agentId: string) {
     const ada = this.procs.get(agentId);
     if (ada?.proc.alive) return Promise.resolve(ada);

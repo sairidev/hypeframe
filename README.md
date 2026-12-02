@@ -122,19 +122,16 @@ npm i -g hypeframe     # keep it installed
 ◆  What would you like to do?
 │  ● Start the engine (connects your account first)
 │  ○ Open HypeFrame Web
-│  ○ Render speed test
-│  ○ Render history
-│  ○ ✦ AI assistant (agents used from HypeFrame Web)
-│  ○ Start automatically
-│  ○ Settings
-│  ○ Check this machine
-│  ○ Free up space
-│  ○ Create a problem report
-│  ○ Update hypeframe
-│  ○ Connect to an account
+│  ○ ✦ AI assistant (no agent yet)
+│  ○ Settings (name, language, start automatically, account)
+│  ○ Help & maintenance (check, update, first-run guide)
 │  ○ Exit
 └
 ```
+
+The first time, a short guide walks through the language, your HypeFrame account, an AI assistant and starting the
+engine; every step can be skipped, and the guide is under **Help & maintenance** afterwards. Agents can be named
+briefly in commands: `hypeframe agent add codex` (or `antigravity`, `opencode`).
 
 3. Pick **Start the engine**. It prints a code and a link and opens your browser:
 
@@ -151,7 +148,9 @@ npm i -g hypeframe     # keep it installed
 16:03:36  ✔ Render ready (Chrome 131.0.6778.86).
 ```
 
-Keep the window open. HypeFrame Web shows **"Engine: LAPTOP-RAFI · connected"** in the corner. Next time just run
+Keep the window open: it reports renders and what the AI assistants do (a chat opened, each message, the tools they
+use, permission requests, done). Press **Enter** at any time to see the status now. HypeFrame Web shows
+**"Engine: LAPTOP-RAFI · connected"** in the corner. Next time just run
 `hypeframe` again; a connected device does not need a new code.
 
 The terminal speaks Indonesian when your system does and English otherwise. Pin it with

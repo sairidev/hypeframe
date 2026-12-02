@@ -9,6 +9,8 @@ export interface Settings {
   language?: 'id' | 'en' | 'auto';
   gateway?: string;
   web?: string;
+  /** the first-run guide was shown (once; it can be opened again from Help) */
+  guided?: boolean;
 }
 
 export const DEFAULT_GATEWAY = 'https://api.sairipedia.com';

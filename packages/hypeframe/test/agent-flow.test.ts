@@ -234,6 +234,40 @@ test('model and mode from the web: offered without modes that skip asking, chang
   assert.equal(r.configOptions.find((c: any) => c.id === 'thought_level').currentValue, 'high');
 });
 
+test('what agents do is reported for the terminal: starting, chat, message, choice, tool, done', async () => {
+  const events: any[] = [];
+  let p3 = 0;
+  const svc3 = createAgentService({ conn, port: () => p3, bridge: bridgeLaunch(), onEvent: (e) => void events.push(e) });
+  const srv3 = http.createServer(async (q, r) => {
+    if (!(await svc3.route(q, r, new URL(q.url || '/', 'http://x')))) r.writeHead(404).end();
+  });
+  await new Promise<void>((ok) => srv3.listen(0, '127.0.0.1', ok));
+  p3 = (srv3.address() as AddressInfo).port;
+  try {
+    const a = await svc3.work['agen.mulai'](cmd('agen.mulai', { agentId: 'agen-pilih', projectId: 'lapor_1', alat: [{ name: 'list_projects', description: 'x', inputSchema: { type: 'object' } }], tab: 'T1' }));
+    assert.deepEqual(events.map((e) => e.type), ['starting', 'ready', 'chat']);
+    assert.ok(events.every((e) => e.agent === 'Agen Pilih'));
+    assert.equal(typeof events[1].ms, 'number');
+    // the same chat picked up again by the same tab (a reconnect) is not reported twice
+    await svc3.work['agen.mulai'](cmd('agen.mulai', { agentId: 'agen-pilih', projectId: 'lapor_1', alat: [], tab: 'T1', resume: a.sessionId }));
+    assert.equal(events.filter((e) => e.type === 'chat').length, 1);
+    await svc3.work['agen.kirim'](cmd('agen.kirim', { sessionId: a.sessionId, teks: 'buatkan video promo toko kue 10 detik', tab: 'T1' }));
+    await until(() => events.find((e) => e.type === 'done'));
+    assert.deepEqual(events.find((e) => e.type === 'message')?.text, 'buatkan video promo toko kue 10 detik');
+    assert.equal(events.find((e) => e.type === 'done')?.reason, 'end_turn');
+    await svc3.work['agen.opsi'](cmd('agen.opsi', { sessionId: a.sessionId, macam: 'model', id: 'model', nilai: 'm2' }));
+    assert.deepEqual(events.find((e) => e.type === 'option'), { type: 'option', agent: 'Agen Pilih', what: 'model', value: 'm2' });
+    const url = toolUrl();
+    answer = { isError: false, content: [{ type: 'text', text: 'ok' }] };
+    await (await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${svc3.key}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'list_projects', arguments: {} } }) })).json();
+    assert.deepEqual(events.find((e) => e.type === 'tool'), { type: 'tool', agent: 'Agen Pilih', tool: 'list_projects', ok: true });
+    assert.equal(svc3.activity().chats, 1);
+  } finally {
+    await svc3.stop();
+    srv3.close();
+  }
+});
+
 test('chat history is kept on the engine, in the project folder, and handed to a tab that has none', async () => {
   const a = await svc.work['agen.mulai'](cmd('agen.mulai', { agentId: 'agen-pilih', projectId: 'pilih_2', alat: [], tab: 'T1' }));
   await svc.work['agen.kirim'](cmd('agen.kirim', { sessionId: a.sessionId, teks: 'halo riwayat', tab: 'T1' }));

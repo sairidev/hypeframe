@@ -120,19 +120,16 @@ npm i -g hypeframe     # pasang tetap
 ◆  Mau apa?
 │  ● Nyalakan mesin (sambungkan akun dulu)
 │  ○ Buka HypeFrame Web
-│  ○ Tes kecepatan render
-│  ○ Riwayat render
-│  ○ ✦ Asisten AI (agen yang dipakai dari HypeFrame Web)
-│  ○ Nyala otomatis
-│  ○ Pengaturan
-│  ○ Periksa perangkat
-│  ○ Bersihkan ruang
-│  ○ Buat laporan masalah
-│  ○ Perbarui hypeframe
-│  ○ Sambungkan ke akun
+│  ○ ✦ Asisten AI (belum ada agen)
+│  ○ Pengaturan (nama, bahasa, nyala otomatis, akun)
+│  ○ Bantuan & perawatan (periksa, perbarui, panduan awal)
 │  ○ Keluar
 └
 ```
+
+Saat pertama dibuka, panduan singkat menuntun memilih bahasa, menyambungkan akun HypeFrame, memilih asisten AI, lalu
+menyalakan mesin; setiap langkah bisa dilewati, dan panduannya ada di **Bantuan & perawatan** setelahnya. Nama agen di
+perintah boleh singkat: `hypeframe agent add codex` (atau `antigravity`, `opencode`).
 
 3. Pilih **Nyalakan mesin**. Mesin mencetak kode dan tautan, lalu membuka browser:
 
@@ -149,7 +146,9 @@ npm i -g hypeframe     # pasang tetap
 16:03:36  ✔ Render siap (Chrome 131.0.6778.86).
 ```
 
-Biarkan jendela itu terbuka. Di HypeFrame Web, pojok layar menampilkan **"Mesin: LAPTOP-RAFI · tersambung"**. Lain
+Biarkan jendela itu terbuka: di sana tercatat render dan apa yang dikerjakan asisten AI (obrolan dibuka, tiap pesan,
+alat yang dipakai, permintaan izin, selesai). Tekan **Enter** kapan saja untuk melihat status sekarang. Di HypeFrame
+Web, pojok layar menampilkan **"Mesin: LAPTOP-RAFI · tersambung"**. Lain
 kali cukup jalankan `hypeframe` lagi; perangkat yang sudah tersambung tidak perlu kode baru.
 
 Teks terminal memakai Bahasa Indonesia bila sistemmu berbahasa Indonesia, selain itu bahasa Inggris. Kunci pilihannya
