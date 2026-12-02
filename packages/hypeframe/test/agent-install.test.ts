@@ -56,14 +56,16 @@ const tgz = makeTarGz([['bin/', null], [`bin/${exe}`, '#!/bin/sh\necho fake tar\
 const tgzJahat = makeTarGz([['../keluar.txt', 'x']]);
 const sha = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex');
 let port = 0;
+/** the Antigravity download is listed with a wrong sha256 while this is set (the "sha256 does not match" test) */
+let wrongSha = false;
 const registry = () => ({
   version: '1.0.0',
   agents: [
     { id: 'opencode', name: 'OpenCode', version: '2.4.3', distribution: { binary: { [platformKey()]: { archive: `http://127.0.0.1:${port}/opencode.zip`, cmd: `./${exe}`, args: ['acp'], sha256: sha(zip) } } } },
-    { id: 'antigravity-acp', name: 'Google Antigravity', version: '1.5.2', distribution: { binary: { [platformKey()]: { archive: `http://127.0.0.1:${port}/opencode.zip`, cmd: `./${exe}`, sha256: 'f'.repeat(64) } } } },
+    { id: 'antigravity-acp', name: 'Google Antigravity', version: '1.5.2', distribution: { binary: { [platformKey()]: { archive: `http://127.0.0.1:${port}/agy.tar.gz`, cmd: `./bin/${exe}`, sha256: wrongSha ? 'f'.repeat(64) : sha(tgz) } } } },
     { id: 'codex-acp', name: 'Codex', version: '2.12.1', distribution: { npx: { package: '@agentclientprotocol/codex-acp@2.12.1' } } },
     { id: 'agen-uji', name: 'Agen Uji', version: '0.0.1', distribution: { local: { cmd: process.execPath, args: ['agen.mjs'] } } },
-    { id: 'claude-acp', name: 'Claude Code', version: '0.113.0', distribution: { binary: { [platformKey()]: { archive: `http://127.0.0.1:${port}/claude.tar.gz`, cmd: `./bin/${exe}`, sha256: sha(tgz) } } } },
+    { id: 'claude-acp', name: 'Claude Agent', version: '0.113.0', distribution: { binary: { [platformKey()]: { archive: `http://127.0.0.1:${port}/agy.tar.gz`, cmd: `./bin/${exe}`, sha256: sha(tgz) } } } },
     { id: 'tidak-didukung', name: 'X', version: '1', distribution: { binary: { [platformKey()]: { archive: `http://127.0.0.1:${port}/opencode.zip`, cmd: `./${exe}`, sha256: sha(zip) } } } },
   ],
 });
@@ -71,7 +73,7 @@ let downloads = 0;
 const srv = http.createServer((q, r) => {
   if (q.url === '/registry.json') return r.end(JSON.stringify(registry()));
   if (q.url === '/opencode.zip') return downloads++, r.writeHead(200, { 'content-length': zip.length }), r.end(zip);
-  if (q.url === '/claude.tar.gz') return r.writeHead(200, { 'content-length': tgz.length }), r.end(tgz);
+  if (q.url === '/agy.tar.gz') return r.writeHead(200, { 'content-length': tgz.length }), r.end(tgz);
   r.writeHead(404).end();
 });
 await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok));
@@ -82,8 +84,9 @@ test('platform key has the registry shape', () => {
   assert.match(platformKey(), /^(darwin|linux|windows)-(aarch64|x86_64)(-musl)?$/);
 });
 
-test('the supported agents are exactly the four the owner chose', () => {
-  assert.deepEqual([...SUPPORTED_AGENTS], ['claude-acp', 'antigravity-acp', 'codex-acp', 'opencode']);
+test('the supported agents are exactly the three the owner chose (each with the user\'s own subscription); Claude Code is not one', async () => {
+  assert.deepEqual([...SUPPORTED_AGENTS], ['antigravity-acp', 'codex-acp', 'opencode']);
+  await assert.rejects(installAgent('claude-acp' as never), /not supported/);
 });
 
 test('registry: local entries are accepted from a local registry', async () => {
@@ -101,7 +104,12 @@ test('binary agent: downloaded, checked, unpacked, launch command recorded', asy
 });
 
 test('a download whose sha256 does not match is refused and leaves nothing', async () => {
-  await assert.rejects(installAgent('antigravity-acp'), /sidik|sha256/i);
+  wrongSha = true;
+  try {
+    await assert.rejects(installAgent('antigravity-acp'), /sidik|sha256/i);
+  } finally {
+    wrongSha = false;
+  }
   assert.ok(!readInstalled().some((x) => x.id === 'antigravity-acp'));
   assert.ok(!fs.existsSync(path.join(DIR, 'agen', 'antigravity-acp', '1.5.2')));
 });
@@ -129,11 +137,11 @@ test('agent env (API keys) is stored owner-only and removed with the agent', () 
   assert.deepEqual(agentEnv('opencode'), {});
 });
 
-test('.tar.gz agents (Claude Code, OpenCode on Linux and macOS) are unpacked, long PAX names included', async () => {
-  const a = await installAgent('claude-acp');
+test('.tar.gz agents (OpenCode and others on Linux and macOS) are unpacked, long PAX names included', async () => {
+  const a = await installAgent('antigravity-acp');
   assert.ok(fs.existsSync(a.launch.cmd), a.launch.cmd);
   assert.equal(fs.readFileSync(a.launch.cmd, 'utf8'), '#!/bin/sh\necho fake tar\n');
-  assert.equal(fs.readFileSync(path.join(DIR, 'agen', 'claude-acp', '0.113.0', longDir, 'x.txt'), 'utf8'), 'panjang');
+  assert.equal(fs.readFileSync(path.join(DIR, 'agen', 'antigravity-acp', '1.5.2', longDir, 'x.txt'), 'utf8'), 'panjang');
 });
 
 test('a .tar.gz entry that points outside the agent folder is refused', async () => {
@@ -169,25 +177,6 @@ test('an agent the user installed before (on PATH) is used instead of downloadin
     assert.ok(fs.existsSync(own), "removing it from HypeFrame keeps the user's own copy");
   } finally {
     process.env.PATH = oldPath;
-  }
-});
-
-test('Claude Code login: a key already in the shell is used only after the user agrees, or with a notice', async () => {
-  const { loginAgent } = await import('../src/agent/login.js');
-  process.env.ANTHROPIC_API_KEY = 'sk-dari-shell';
-  const said: string[] = [];
-  try {
-    await loginAgent('claude-acp', { ask: async () => 'sk-diketik', say: (s) => void said.push(s), confirm: async () => false });
-    assert.equal(agentEnv('claude-acp').ANTHROPIC_API_KEY, 'sk-diketik');
-    await loginAgent('claude-acp', { ask: async () => null, say: (s) => void said.push(s), confirm: async () => true });
-    assert.equal(agentEnv('claude-acp').ANTHROPIC_API_KEY, 'sk-dari-shell');
-    said.length = 0;
-    saveAgentEnv('claude-acp', { ANTHROPIC_API_KEY: 'lama' });
-    await loginAgent('claude-acp', { ask: async () => null, say: (s) => void said.push(s) });
-    assert.equal(agentEnv('claude-acp').ANTHROPIC_API_KEY, 'sk-dari-shell');
-    assert.ok(said.some((s) => /ANTHROPIC_API_KEY/.test(s)), 'without a way to ask, the user is told which key was used');
-  } finally {
-    delete process.env.ANTHROPIC_API_KEY;
   }
 });
 

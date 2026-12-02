@@ -11,7 +11,7 @@ import type { IncomingMessage } from 'node:http';
 import path from 'node:path';
 import puppeteer, { type Browser } from 'puppeteer-core';
 import { EngineError, JOB_ID } from '../../../protocol/src/index.js';
-import { softwareGpuArgs } from './chrome.js';
+import { chromePlatformArgs, softwareGpuArgs } from './chrome.js';
 import type { RenderPage, Route } from './page.js';
 import type { Renderer, RenderTask } from './service.js';
 
@@ -100,6 +100,7 @@ export function createJobRunner(o: { chrome: string; ffmpeg: string; page: Rende
           ...(gpu ? [] : softwareGpuArgs),
           '--enable-unsafe-webgpu', ...(gpu ? [] : ['--use-webgpu-adapter=swiftshader']), '--enable-features=Vulkan',
           '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1',
+          ...chromePlatformArgs(),
         ],
       });
       browser.on('disconnected', () => finish({ error: EngineError.ChromeStopped }));

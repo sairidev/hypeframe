@@ -3,6 +3,32 @@
 All notable changes to the `hypeframe` npm package. Versions follow [semver](https://semver.org); before 1.0 a minor
 version may change commands.
 
+## 0.5.1 — 2026-12-02
+
+### Added
+
+- Android installs by itself: in Termux, `pkg install -y curl && curl -fsSL https://hype-frame.com/install | bash`
+  sets up Node.js, ffmpeg and Chromium with `pkg` (no questions), then hypeframe from npm without install scripts
+  (ffmpeg-static has no Android build). `--no-render` / `HYPEFRAME_NO_RENDER=1` skips Chromium; a Chromium that
+  cannot be installed is a warning, not a failed install.
+- On Android the engine uses the system ffmpeg and Chromium (found on `PATH` without `which`), starts Chromium without
+  its sandbox (Termux has none), opens the pairing link with `termux-open-url`, and says which `pkg` command is
+  missing instead of trying a download that has no Android build.
+- `hypeframe update` on Android runs the installer again.
+
+### Removed
+
+- Claude Code is no longer offered (owner's choice): every agent now signs in with the user's own account and
+  subscription, and Anthropic allows only API keys for Claude Code in other apps. The agents are Antigravity, Codex and
+  OpenCode. A Claude Code installed with 0.4/0.5 no longer shows on the web; `hypeframe agent remove claude-acp`
+  removes it. With a Claude subscription, connect HypeFrame to Claude's own apps over MCP instead.
+
+### Fixed
+
+- `agent add` / `agent login` use the agent's own account sign-in (Antigravity: Google, Codex: ChatGPT) when the
+  agent also offers an API key; 0.4.0 and 0.5.0 asked for the API key first.
+- Chrome on Linux is found with a `PATH` search of the engine's own, so a system without `which` finds it too.
+
 ## 0.5.0 — 2026-12-02
 
 ### Added

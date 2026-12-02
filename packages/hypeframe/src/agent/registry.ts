@@ -1,9 +1,11 @@
 // The ACP Registry (https://agentclientprotocol.com) lists agents with their official downloads per platform and a
-// sha256 for each, the same list editors like Zed install from. HypeFrame supports four of them (owner's choice).
+// sha256 for each, the same list editors like Zed install from. HypeFrame supports three of them (owner's choice,
+// 2026-12-02): each signs in with the user's own account and subscription. Claude Code is left out: Anthropic allows
+// only API keys for it in other apps, no Pro/Max login.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 
-export const SUPPORTED_AGENTS = ['claude-acp', 'antigravity-acp', 'codex-acp', 'opencode'] as const;
+export const SUPPORTED_AGENTS = ['antigravity-acp', 'codex-acp', 'opencode'] as const;
 export type AgentId = (typeof SUPPORTED_AGENTS)[number];
 export const isSupported = (id: string): id is AgentId => (SUPPORTED_AGENTS as readonly string[]).includes(id);
 

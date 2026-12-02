@@ -1,12 +1,17 @@
 // Chrome for rendering: use an installed Chrome/Edge; when there is none, download Chrome for Testing (stable) once
-// into the engine cache.
-import { execFileSync } from 'node:child_process';
+// into the engine cache. On Android (Termux) there is no download: Chromium comes from pkg (the installer sets it up).
 import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { Browser, detectBrowserPlatform, getInstalledBrowsers, install, resolveBuildId } from '@puppeteer/browsers';
 import puppeteer from 'puppeteer-core';
+import { isAndroid, onPath } from '../util/which.js';
+
+/** Extra Chrome arguments for this platform: Termux has no Chromium sandbox (no setuid helper, no user namespaces). */
+export function chromePlatformArgs(android = isAndroid()): string[] {
+  return android ? ['--no-sandbox'] : [];
+}
 
 function candidates(): string[] {
   const e = process.env;
@@ -18,16 +23,8 @@ function candidates(): string[] {
   if (process.platform === 'darwin') {
     return ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'];
   }
-  const found: string[] = [];
-  for (const n of ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser']) {
-    try {
-      const p = execFileSync('which', [n], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-      if (p) found.push(p);
-    } catch {
-      // not installed
-    }
-  }
-  return found;
+  // a PATH search of our own: Termux does not always have `which` (chromium-browser is its Chromium)
+  return ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'].map((n) => onPath(n)).filter((p): p is string => !!p);
 }
 
 /** An installed Chrome/Edge/Chromium, or null. HYPEFRAME_CHROME overrides the search. */
@@ -48,9 +45,11 @@ export async function cachedChrome(cacheDir: string): Promise<string | null> {
 }
 
 /** Path to a usable Chrome; downloads Chrome for Testing when none is installed. progress(percent, text). */
-export async function prepareChrome(cacheDir: string, progress: (percent: number, text: string) => void = () => undefined): Promise<string> {
+export async function prepareChrome(cacheDir: string, progress: (percent: number, text: string) => void = () => undefined, opts: { android?: boolean } = {}): Promise<string> {
   const found = findChrome();
   if (found) return found;
+  // Chrome for Testing has no Android build: Chromium comes from Termux's own packages
+  if (opts.android ?? isAndroid()) throw new Error('Chromium belum terpasang. Di Termux jalankan: pkg install x11-repo && pkg install chromium');
   const platform = detectBrowserPlatform();
   if (!platform) throw new Error('Sistem ini belum didukung untuk render (Chrome tidak tersedia).');
   const dir = path.join(cacheDir, 'chrome');
@@ -100,7 +99,7 @@ const TRY_ENCODER = `async (c) => {
 export async function checkChrome(chrome: string, { gpu = false } = {}): Promise<ChromeInfo> {
   const srv = http.createServer((_q, r) => (r.writeHead(200, { 'content-type': 'text/html' }), r.end('<!doctype html><title>check</title>')));
   await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok));
-  const b = await puppeteer.launch({ executablePath: chrome, headless: true, protocolTimeout: 60_000, args: ['--no-first-run', '--disable-extensions', ...(gpu ? [] : softwareGpuArgs)] });
+  const b = await puppeteer.launch({ executablePath: chrome, headless: true, protocolTimeout: 60_000, args: ['--no-first-run', '--disable-extensions', ...(gpu ? [] : softwareGpuArgs), ...chromePlatformArgs()] });
   try {
     const p = await b.newPage();
     await p.goto(`http://127.0.0.1:${(srv.address() as AddressInfo).port}/`);

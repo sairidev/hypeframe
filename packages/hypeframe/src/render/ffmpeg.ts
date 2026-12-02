@@ -8,6 +8,7 @@ import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { Readable } from 'node:stream';
 import zlib from 'node:zlib';
+import { onPath } from '../util/which.js';
 
 export const FFMPEG_RELEASE = 'b6.0';
 const BASE = `https://github.com/eugeneware/ffmpeg-static/releases/download/${FFMPEG_RELEASE}/`;
@@ -24,10 +25,17 @@ export const FFMPEG_PINNED: Record<string, { sha256: string; size: number }> = {
 const exe = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
 const cached = (cacheDir: string) => path.join(cacheDir, 'ffmpeg', FFMPEG_RELEASE, exe);
 
-/** An ffmpeg that is already here: HYPEFRAME_FFMPEG, ffmpeg-static from npm, or the cached download. Never downloads. */
-export async function findFfmpeg(cacheDir: string): Promise<string | null> {
+const thisPlatform = () => `${process.platform}-${process.arch}`;
+
+/**
+ * An ffmpeg that is already here: HYPEFRAME_FFMPEG, ffmpeg-static from npm, or the cached download. Where no pinned
+ * build exists (Android/Termux, where the installer adds ffmpeg with pkg) it is the system ffmpeg on PATH. Never
+ * downloads.
+ */
+export async function findFfmpeg(cacheDir: string, key = thisPlatform()): Promise<string | null> {
   const forced = process.env.HYPEFRAME_FFMPEG;
   if (forced) return fs.existsSync(forced) ? forced : null;
+  if (!FFMPEG_PINNED[key]) return onPath('ffmpeg');
   try {
     const mod = (await import('ffmpeg-static')) as { default?: unknown };
     const p = typeof mod.default === 'string' ? mod.default : null;
@@ -69,12 +77,11 @@ export async function downloadVerified(url: string, sha256: string, dest: string
 }
 
 /** A usable ffmpeg; downloads and verifies the pinned build when none is here. progress(percent). */
-export async function prepareFfmpeg(cacheDir: string, progress: (percent: number) => void = () => undefined): Promise<string> {
-  const found = await findFfmpeg(cacheDir);
+export async function prepareFfmpeg(cacheDir: string, progress: (percent: number) => void = () => undefined, key = thisPlatform()): Promise<string> {
+  const found = await findFfmpeg(cacheDir, key);
   if (found) return found;
-  const key = `${process.platform}-${process.arch}`;
   const pin = FFMPEG_PINNED[key];
-  if (!pin) throw new Error(`ffmpeg tidak tersedia untuk ${key}`);
+  if (!pin) throw new Error(key.startsWith('android') ? 'ffmpeg belum terpasang. Di Termux jalankan: pkg install ffmpeg' : `ffmpeg tidak tersedia untuk ${key}`);
   progress(0);
   await downloadVerified(`${BASE}ffmpeg-${key}.gz`, pin.sha256, cached(cacheDir), progress, true);
   return cached(cacheDir);

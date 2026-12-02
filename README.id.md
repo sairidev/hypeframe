@@ -69,6 +69,17 @@ mencocokkannya dengan `SHA256SUMS`, menaruhnya di `~/.hypeframe/bin`, lalu menam
 **Tidak perlu Node.js.** Setelah itu buka terminal baru dan ketik `hypeframe`. Untuk versi tertentu:
 `HYPEFRAME_VERSION=0.3.0` (bash: `curl … | HYPEFRAME_VERSION=0.3.0 bash`). Untuk memperbarui: `hypeframe update`.
 
+**Android** (di [Termux dari F-Droid](https://f-droid.org/packages/com.termux/); Termux di Play Store sudah lama)
+
+```bash
+pkg install -y curl && curl -fsSL https://hype-frame.com/install | bash
+termux-wake-lock; hypeframe start
+```
+
+Di Termux, pemasang yang sama menyiapkan semuanya sendiri lewat `pkg`: Node.js, ffmpeg, dan Chromium (untuk render;
+unduhan besar, sekali saja; lewati dengan `--no-render`), lalu hypeframe dari npm. `termux-wake-lock` menjaga Android
+tidak menghentikan mesin saat layar mati; biarkan Termux terbuka.
+
 **Dengan Node.js** (20.3 atau lebih baru), paket npm-nya sama saja:
 
 ```bash
@@ -79,7 +90,7 @@ npm i -g hypeframe     # pasang tetap
 | | |
 |---|---|
 | Sistem | Windows 10/11 (x64; ARM64 lewat emulasi), macOS (Apple Silicon atau Intel), Linux x64 atau arm64 (glibc atau musl/Alpine) |
-| Android | Lewat Termux dengan Node.js (`pkg install nodejs`, lalu `npx hypeframe`); pemasang otomatis beralih ke npm di sana. Render butuh Chromium; aplikasi HypeFrame (APK) lebih mudah. |
+| Android | Lewat Termux: pemasang menambahkan Node.js, ffmpeg, dan Chromium lewat `pkg`. Bisa tidaknya render tergantung Chromium itu (`hypeframe doctor` memberi tahu); agen yang hanya punya program glibc tidak bisa jalan di sana. |
 | iPhone / iPad | Tidak bisa menjalankan mesin. Pakai HypeFrame Web dengan render "Di browser ini". |
 | Chrome | Memakai Chrome atau Edge yang sudah terpasang. Kalau tidak ada, Chrome for Testing diunduh sekali (± 150 MB). |
 | ffmpeg | Ikut di paket npm. Program tunggal mengunduh ffmpeg yang sama sekali saja (± 28 MB) dan memeriksa sha256-nya. |
@@ -161,7 +172,7 @@ menyala. Setiap pilihan menu juga ada sebagai perintah:
 | `hypeframe report` | Buat laporan masalah (versi, pengaturan, log terbaru) dengan token disamarkan |
 | `hypeframe update` | Perbarui ke versi terbaru (menjalankan pemasang lagi, atau `npm i -g hypeframe@latest` untuk pemasangan npm) |
 | `hypeframe agent list` | Agen AI di komputer ini dan apakah sudah siap |
-| `hypeframe agent add\|login\|remove <id>` | Pasang agen lalu masuk akun (`claude-acp`, `antigravity-acp`, `codex-acp`, `opencode`), masuk akun lagi, atau lepas. Agen yang sudah kamu pasang sendiri dipakai apa adanya; `--download` tetap mengambil unduhan resmi |
+| `hypeframe agent add\|login\|remove <id>` | Pasang agen lalu masuk dengan akunmu sendiri (`antigravity-acp`, `codex-acp`, `opencode`), masuk akun lagi, atau lepas. Agen yang sudah kamu pasang sendiri dipakai apa adanya; `--download` tetap mengambil unduhan resmi |
 
 | Pilihan | Arti |
 |---|---|
@@ -215,12 +226,17 @@ Mengobrol dengan agen AI yang berjalan di komputer ini, dari halaman Asisten di 
 HP/tablet selama mesin menyala). Siapkan tiap agen sekali di terminal: jalankan `hypeframe`, pilih **✦ Asisten AI**,
 pilih agennya, lalu **Pasang dan masuk akun** (atau `hypeframe agent add <id>`).
 
+Setiap agen masuk dengan **akun dan langgananmu sendiri**; HypeFrame tidak membayar atau meneruskan layanan AI apa pun.
+
 | Agen | Id | Akun |
 |---|---|---|
-| Claude Code | `claude-acp` | kunci API Anthropic (Anthropic hanya mengizinkan langganan di aplikasinya sendiri) |
-| Antigravity | `antigravity-acp` | cara masuknya sendiri |
-| Codex | `codex-acp` | cara masuknya sendiri |
-| OpenCode | `opencode` | cara masuknya sendiri |
+| Antigravity | `antigravity-acp` | akun Google-mu (termasuk paket Google AI) |
+| Codex | `codex-acp` | akun ChatGPT-mu (Plus, Pro…), lewat "Sign in with ChatGPT" |
+| OpenCode | `opencode` | penyedia yang kamu atur di OpenCode |
+
+Claude Code tidak ditawarkan: Anthropic tidak mengizinkan login langganan Claude Pro/Max di aplikasi lain, hanya kunci
+API. Punya langganan Claude? Pakai aplikasi Claude sendiri lalu sambungkan HypeFrame lewat MCP (HypeFrame Web →
+Setelan → MCP).
 
 - Agen diunduh dari [ACP Registry](https://agentclientprotocol.com) resmi dan dicocokkan dengan sha256-nya, lalu
   dijalankan tanpa diubah. Agen yang sudah kamu pasang sendiri (program yang sama di `PATH`; di Windows berkas `.exe`)
@@ -230,7 +246,7 @@ pilih agennya, lalu **Pasang dan masuk akun** (atau `hypeframe agent add <id>`).
   - permintaan izin untuk tempat di luar folder itu ditolak tanpa ditanyakan;
   - permintaan yang tidak menyebut tempat, dan setiap perintah terminal, menunggu persetujuanmu di web, apa pun setelan
     izinnya;
-  - mode agen yang melewati izin (mis. "bypass permissions" atau "accept edits" di setelan Claude milikmu) dikembalikan
+  - mode agen yang melewati izin (mis. "bypass permissions", "accept edits", atau "full access" di setelan agenmu) dikembalikan
     ke mode biasa di setiap obrolan, dan tidak ditawarkan di web.
 - Alat bawaan agen yang tidak pernah bertanya mengikuti setelan agen itu sendiri, dan HypeFrame tidak mengurung proses
   agen. Biarkan setiap agen di setelan "tanya".

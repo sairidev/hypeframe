@@ -1,7 +1,7 @@
 // Log an agent in on this machine (once, from the hypeframe menu or `hypeframe agent login <id>`), using the agent's
-// own ACP methods: a terminal method runs the agent interactively right here, an env-var method asks for the value
-// (stored owner-only), an agent method calls authenticate. Claude Code is offered with an Anthropic API key only:
-// Anthropic allows Pro/Max subscriptions only in its own apps. "Ready" = the agent can open a session.
+// own ACP methods: the agent's account sign-in first (a terminal login run right here, or the agent's own login
+// method through authenticate), an API key (env-var method, stored owner-only) only when it offers nothing else.
+// "Ready" = the agent can open a session.
 import { spawnSync } from 'node:child_process';
 import { projectDir } from '../config/paths.js';
 import { t } from '../ui/locale.js';
@@ -25,7 +25,6 @@ async function keyFromShell(name: string, io: LoginIo): Promise<string | null> {
   return value;
 }
 
-const API_KEY_ONLY: Record<string, string> = { 'claude-acp': 'ANTHROPIC_API_KEY' };
 
 /** true when the agent can open a session with the saved login. */
 export async function checkReady(id: string): Promise<boolean> {
@@ -45,27 +44,25 @@ export async function checkReady(id: string): Promise<boolean> {
   }
 }
 
+const isKey = (m: AuthMethod) => m.type === 'env_var' || !!m.varName;
+/**
+ * The agent's own account sign-in first (Antigravity: Google, Codex: ChatGPT), as the agent does it itself: a
+ * terminal login, then the agent's login method; an API key only when the agent offers nothing else.
+ */
 function pick(methods: AuthMethod[]): AuthMethod | undefined {
-  return methods.find((m) => m.type === 'terminal') ?? methods.find((m) => m.type === 'env_var' || !!m.varName) ?? methods.find((m) => !m.type || m.type === 'agent');
+  return methods.find((m) => m.type === 'terminal') ?? methods.find((m) => (!m.type || m.type === 'agent') && !isKey(m)) ?? methods.find(isKey);
 }
 
 export async function loginAgent(id: string, io: LoginIo): Promise<boolean> {
   const a: InstalledAgent | undefined = readInstalled().find((x) => x.id === id);
   if (!a) throw new Error(`Agent ${id} is not installed`);
-  const onlyKey = API_KEY_ONLY[id];
-  if (onlyKey) {
-    const value = (await keyFromShell(onlyKey, io)) || (await io.ask(onlyKey));
-    if (!value) return false;
-    saveAgentEnv(id, { [onlyKey]: value.trim() });
-    return checkReady(id);
-  }
   const proc = new AcpProcess();
   let method: AuthMethod | undefined;
   try {
     const init = await proc.start(a, projectDir('_cek'), agentEnv(id));
     method = pick(init.authMethods ?? []);
     // the agent's own login may wait for the user in a browser: generous, but not forever
-    if (method && (!method.type || method.type === 'agent')) await proc.request('authenticate', { methodId: method.id }, 10 * 60_000);
+    if (method && (!method.type || method.type === 'agent') && !isKey(method)) await proc.request('authenticate', { methodId: method.id }, 10 * 60_000);
   } finally {
     await proc.stop();
   }
@@ -73,7 +70,7 @@ export async function loginAgent(id: string, io: LoginIo): Promise<boolean> {
     io.say(method.name || method.description || id);
     const r = spawnSync(a.launch.cmd, [...a.launch.args, ...(method.args ?? [])], { stdio: 'inherit', env: { ...process.env, ...a.launch.env, ...agentEnv(id), ...(method.env ?? {}) } });
     if (r.status !== 0) return (setReady(id, false), false);
-  } else if (method && (method.type === 'env_var' || method.varName)) {
+  } else if (method && isKey(method)) {
     const name = method.varName || method.id;
     const value = (await keyFromShell(name, io)) || (await io.ask(name));
     if (!value) return false;

@@ -48,7 +48,7 @@ export interface SessionsOptions {
   sessionTimeoutMs?: number;
 }
 
-/** Modes that let an agent act without asking (Claude Code reads them from the user's own settings): switched back,
+/** Modes that let an agent act without asking (an agent can read them from the user's own settings): switched back,
  *  never offered to the web and never accepted from it. */
 const UNSAFE_MODE = /bypass|dont.?ask|accept.?edits|yolo|full.?access|danger/i;
 const SAFE_MODES = ['default', 'ask'];
@@ -224,7 +224,7 @@ export class AgentSessions {
   }
 
   /**
-   * Agent modes that skip asking (e.g. the user's own Claude Code "bypassPermissions") are set back to a mode that
+   * Agent modes that skip asking (e.g. a "bypass permissions" or "full access" setting of the user's own) are set back to a mode that
    * asks, as a mode or as a "mode" choice. Returns the mode it switched to.
    */
   private async safeMode(proc: AcpProcess, own: string, raw: any): Promise<string | undefined> {

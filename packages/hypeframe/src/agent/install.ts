@@ -8,6 +8,7 @@ import yauzl from 'yauzl';
 import { agentDir } from '../config/paths.js';
 import { downloadVerified } from '../render/ffmpeg.js';
 import { isStandalone } from '../util/runtime.js';
+import { onPath } from '../util/which.js';
 import { fetchRegistry, isSupported, platformKey, type AgentId, type RegistryAgent } from './registry.js';
 import { writeInstalled, type InstalledAgent } from './store.js';
 
@@ -91,24 +92,7 @@ function npxRunner(pkg: string, extra: string[] = []): InstalledAgent['launch'] 
   return { cmd: process.execPath, args: [npxCli, '-y', pkg, ...extra], env: {} };
 }
 
-/**
- * A program on PATH, or null. Windows: only .exe (an npm .cmd shim cannot be started without a shell, which HypeFrame
- * never uses); elsewhere: an executable file.
- */
-export function onPath(name: string): string | null {
-  if (!/^[\w.@+-]{1,80}$/.test(name)) return null;
-  const file = process.platform === 'win32' ? (/\.exe$/i.test(name) ? name : `${name}.exe`) : name;
-  for (const dir of (process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
-    const f = path.join(dir, file);
-    try {
-      const st = fs.statSync(f);
-      if (st.isFile() && (process.platform === 'win32' || st.mode & 0o111)) return f;
-    } catch {
-      // not in this folder
-    }
-  }
-  return null;
-}
+export { onPath };
 
 /** The agent as the user installed it before (same program name as the official download, on PATH), or null. */
 function ownCopy(a: RegistryAgent): InstalledAgent['launch'] | null {

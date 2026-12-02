@@ -11,7 +11,7 @@ import { color, icon } from '../../ui/theme.js';
 import { table } from '../../util/format.js';
 import type { Args } from '../args.js';
 
-const NAMES: Record<string, string> = { 'claude-acp': 'Claude Code', 'antigravity-acp': 'Antigravity', 'codex-acp': 'Codex', opencode: 'OpenCode' };
+const NAMES: Record<string, string> = { 'antigravity-acp': 'Antigravity', 'codex-acp': 'Codex', opencode: 'OpenCode' };
 export const agentName = (id: string) => NAMES[id] ?? readInstalled().find((a) => a.id === id)?.name ?? id;
 
 type State = 'none' | 'login' | 'ready';
@@ -74,7 +74,6 @@ export async function addAgent(id: string, download = false): Promise<boolean> {
 }
 
 export async function loginOne(id: string): Promise<boolean> {
-  if (id === 'claude-acp') log.detail(t('agent.claudeKey'));
   log.info(t('agent.loggingIn', { name: agentName(id) }));
   const ok = await loginAgent(id, io);
   if (ok) log.ok(t('agent.loggedIn', { name: agentName(id) }));

@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import puppeteer from 'puppeteer-core';
 import { cacheDir } from '../../config/paths.js';
 import { resolveSettings } from '../../config/settings.js';
-import { prepareChrome, softwareGpuArgs } from '../../render/chrome.js';
+import { chromePlatformArgs, prepareChrome, softwareGpuArgs } from '../../render/chrome.js';
 import { t } from '../../ui/locale.js';
 import { log } from '../../ui/log.js';
 import { color } from '../../ui/theme.js';
@@ -66,7 +66,7 @@ export async function bench(args: Args) {
     executablePath: chrome,
     headless: true,
     protocolTimeout: 300_000,
-    args: ['--no-first-run', '--disable-extensions', ...(s.gpu ? [] : softwareGpuArgs)],
+    args: ['--no-first-run', '--disable-extensions', ...(s.gpu ? [] : softwareGpuArgs), ...chromePlatformArgs()],
   });
   const rows: [string, string][] = [];
   try {

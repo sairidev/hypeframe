@@ -14,6 +14,7 @@ import { log, mask } from '../../ui/log.js';
 import { bytes, sizeOf } from '../../util/format.js';
 import { openUrl, WEB_ORIGIN } from '../../util/open.js';
 import { INSTALL_URL, isStandalone, launchCommand, runtimeLabel } from '../../util/runtime.js';
+import { isAndroid } from '../../util/which.js';
 import type { Args } from '../args.js';
 
 /** Removes the downloaded Chrome, cached render pages, old logs and failed or cancelled jobs. Finished videos stay. */
@@ -72,7 +73,18 @@ export function report() {
   return file;
 }
 
-/** Standalone binary: runs the installer again (it swaps the binary). npm install: npm i -g. npx: says how. */
+/**
+ * How `hypeframe update` updates: the standalone binary and Android (Termux) run the installer again (it swaps the
+ * binary, or on Termux installs with npm without ffmpeg-static's download step, which has no Android build); an npm
+ * install elsewhere runs npm i -g.
+ */
+export function updateCommand(o: { standalone: boolean; android: boolean; windows: boolean }): [string, string[], { shell?: boolean }] {
+  if (o.standalone && o.windows) return ['powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', `irm ${INSTALL_URL}.ps1 | iex`], {}];
+  if (o.standalone || o.android) return ['bash', ['-c', `curl -fsSL ${INSTALL_URL} | bash`], {}];
+  return ['npm', ['i', '-g', 'hypeframe@latest'], { shell: o.windows }];
+}
+
+/** Runs updateCommand(); npx: says how. */
 export function update() {
   if (!launchCommand()) {
     log.info(t('update.npx'));
@@ -80,12 +92,8 @@ export function update() {
     return;
   }
   log.info(t('update.running'));
-  const win = process.platform === 'win32';
-  const r = isStandalone()
-    ? win
-      ? spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', `irm ${INSTALL_URL}.ps1 | iex`], { stdio: 'inherit' })
-      : spawnSync('bash', ['-c', `curl -fsSL ${INSTALL_URL} | bash`], { stdio: 'inherit' })
-    : spawnSync('npm', ['i', '-g', 'hypeframe@latest'], { stdio: 'inherit', shell: win });
+  const [cmd, args, extra] = updateCommand({ standalone: isStandalone(), android: isAndroid(), windows: process.platform === 'win32' });
+  const r = spawnSync(cmd, args, { stdio: 'inherit', ...extra });
   if (r.status === 0) log.ok(t('update.done'));
   else log.error(isStandalone() ? t('update.failedStandalone') : t('update.failed'));
 }

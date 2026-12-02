@@ -18,7 +18,7 @@ const DUMP = path.join(DIR, 'mcp.json');
 process.env.FAKE_DUMP = DUMP;
 const REG = path.join(DIR, 'registry.json');
 const fake = { local: { cmd: process.execPath, args: [path.join(HERE, 'fixtures', 'fake-agent.mjs')] } };
-fs.writeFileSync(REG, JSON.stringify({ version: '1', agents: [{ id: 'agen-uji', name: 'Agen Uji', version: '0.0.1', distribution: fake }, { id: 'agen-pelan', name: 'Agen Pelan', version: '0.0.1', distribution: fake }, { id: 'agen-pilih', name: 'Agen Pilih', version: '0.0.1', distribution: fake }] }));
+fs.writeFileSync(REG, JSON.stringify({ version: '1', agents: [{ id: 'agen-uji', name: 'Agen Uji', version: '0.0.1', distribution: fake }, { id: 'agen-pelan', name: 'Agen Pelan', version: '0.0.1', distribution: fake }, { id: 'agen-pilih', name: 'Agen Pilih', version: '0.0.1', distribution: fake }, { id: 'agen-masuk', name: 'Agen Masuk', version: '0.0.1', distribution: fake }, { id: 'agen-kunci', name: 'Agen Kunci', version: '0.0.1', distribution: fake }] }));
 process.env.HYPEFRAME_ACP_REGISTRY = new URL(`file:///${REG.replace(/\\/g, '/')}`).href;
 
 const { installAgent, saveAgentEnv } = await import('../src/agent/install.js');
@@ -61,6 +61,36 @@ test('install + login (agent method) marks the agent ready', async () => {
   await installAgent('agen-uji' as never);
   assert.equal(await loginAgent('agen-uji', { ask: async () => null, say: () => undefined }), true);
   assert.deepEqual(svc.capabilities(), [{ id: 'agen-uji', nama: 'Agen Uji', siap: true }]);
+});
+
+test("login uses the agent's own account sign-in (Google, ChatGPT) before an API key it also offers", async () => {
+  await installAgent('agen-masuk' as never);
+  // like Antigravity / Codex: an API-key method listed first, and the account login
+  saveAgentEnv('agen-masuk', { FAKE_AUTH: JSON.stringify([{ id: 'gemini-api-key', name: 'Use a Gemini API key', type: 'env_var', varName: 'GEMINI_API_KEY' }, { id: 'oauth-personal', name: 'Log in with Google' }]) });
+  let asked = 0;
+  assert.equal(await loginAgent('agen-masuk', { ask: async () => (asked++, null), say: () => undefined }), true);
+  assert.equal(asked, 0, 'no API key asked for');
+});
+
+test('an agent that only offers an API key: a key already in the shell is used only after the user agrees, or with a notice', async () => {
+  await installAgent('agen-kunci' as never);
+  saveAgentEnv('agen-kunci', { FAKE_AUTH: JSON.stringify([{ id: 'api-key', name: 'API key', type: 'env_var', varName: 'HF_UJI_KUNCI' }]) });
+  const saved = () => JSON.parse(fs.readFileSync(path.join(DIR, 'agen', 'agen-kunci', 'env.json'), 'utf8')).HF_UJI_KUNCI;
+  process.env.HF_UJI_KUNCI = 'dari-shell';
+  const said: string[] = [];
+  try {
+    await loginAgent('agen-kunci', { ask: async () => 'diketik', say: (s) => void said.push(s), confirm: async () => false });
+    assert.equal(saved(), 'diketik');
+    await loginAgent('agen-kunci', { ask: async () => null, say: (s) => void said.push(s), confirm: async () => true });
+    assert.equal(saved(), 'dari-shell');
+    said.length = 0;
+    saveAgentEnv('agen-kunci', { HF_UJI_KUNCI: 'lama' });
+    await loginAgent('agen-kunci', { ask: async () => null, say: (s) => void said.push(s) });
+    assert.equal(saved(), 'dari-shell');
+    assert.ok(said.some((s) => /HF_UJI_KUNCI/.test(s)), 'without a way to ask, the user is told which key was used');
+  } finally {
+    delete process.env.HF_UJI_KUNCI;
+  }
 });
 
 test('chat from the web: stream, permission, HypeFrame tool through the bridge, done', async () => {

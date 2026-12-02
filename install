@@ -4,19 +4,22 @@
 #   curl -fsSL https://hype-frame.com/install | bash
 #
 # Downloads the standalone hypeframe binary (no Node.js needed) from GitHub Releases, checks its sha256, installs it
-# to ~/.hypeframe/bin and adds that folder to PATH. Where no binary fits (Android/Termux, FreeBSD, ...) it falls back
-# to `npm i -g hypeframe` when Node.js 20.3+ is there.
+# to ~/.hypeframe/bin and adds that folder to PATH. On Android (Termux) it sets up everything by itself with pkg:
+# Node.js, ffmpeg and Chromium (for renders), then hypeframe from npm. Elsewhere without a binary (FreeBSD, ...) it
+# falls back to `npm i -g hypeframe` when Node.js 20.3+ is there.
 #
 # Options (environment variables, or flags after `bash -s --`):
 #   HYPEFRAME_VERSION=0.3.0    --version 0.3.0    a specific version instead of the latest
 #   HYPEFRAME_INSTALL_DIR=...  --dir <path>       install somewhere else
 #   HYPEFRAME_NO_MODIFY_PATH=1 --no-modify-path   leave shell profiles alone
+#   HYPEFRAME_NO_RENDER=1      --no-render        Termux: skip Chromium (renders then run elsewhere)
 set -euo pipefail
 
 REPO="sairidev/hypeframe"
 VERSION="${HYPEFRAME_VERSION:-}"
 INSTALL_DIR="${HYPEFRAME_INSTALL_DIR:-$HOME/.hypeframe/bin}"
 NO_MODIFY_PATH="${HYPEFRAME_NO_MODIFY_PATH:-}"
+NO_RENDER="${HYPEFRAME_NO_RENDER:-}"
 BASE_URL="${HYPEFRAME_DOWNLOAD_BASE:-}" # tests only: a folder with the archives and SHA256SUMS
 
 while [ $# -gt 0 ]; do
@@ -24,6 +27,7 @@ while [ $# -gt 0 ]; do
     --version) VERSION="${2:-}"; shift 2 ;;
     --dir) INSTALL_DIR="${2:-}"; shift 2 ;;
     --no-modify-path) NO_MODIFY_PATH=1; shift ;;
+    --no-render) NO_RENDER=1; shift ;;
     *) shift ;;
   esac
 done
@@ -47,21 +51,75 @@ command -v curl >/dev/null 2>&1 || fail "curl is required."
 command -v tar >/dev/null 2>&1 || fail "tar is required."
 
 # ---- which binary fits this machine
+# Node.js 20.3 or newer on PATH (prints nothing)
+node_ok() {
+  command -v node >/dev/null 2>&1 || return 1
+  local v major minor rest
+  v="$(node -p 'process.versions.node' 2>/dev/null)" || return 1
+  major="${v%%.*}"; rest="${v#*.}"; minor="${rest%%.*}"
+  case "$major$minor" in *[!0-9]* | '') return 1 ;; esac
+  [ "$major" -gt 20 ] || { [ "$major" -eq 20 ] && [ "$minor" -ge 3 ]; }
+}
+android() { [ -n "${TERMUX_VERSION:-}" ] || [ "$(uname -o 2>/dev/null)" = Android ]; }
+# npm install -g hypeframe. On Android without install scripts: ffmpeg-static has no Android build (its download step
+# would fail the whole install); the engine uses the system ffmpeg there instead.
+npm_install() {
+  local extra=()
+  if android; then extra=(--ignore-scripts); fi
+  # ${a[@]+...}: an empty array under set -u is an error in bash 3.2 (macOS)
+  npm install -g "hypeframe@${VERSION:-latest}" ${extra[@]+"${extra[@]}"} --no-fund --no-audit </dev/null || fail "npm install failed. You can still run: npx hypeframe"
+  ok "hypeframe $(hypeframe --version 2>/dev/null || echo installed)"
+}
 npm_fallback() {
-  if command -v node >/dev/null 2>&1; then
-    local v major minor rest
-    v="$(node -p 'process.versions.node')"; major="${v%%.*}"; rest="${v#*.}"; minor="${rest%%.*}"
-    if [ "$major" -gt 20 ] || { [ "$major" -eq 20 ] && [ "$minor" -ge 3 ]; }; then
-      warn "$1"
-      info "Installing with npm instead (Node.js $v)..."
-      npm install -g "hypeframe@${VERSION:-latest}" --no-fund --no-audit || fail "npm install failed. You can still run: npx hypeframe"
-      ok "hypeframe $(hypeframe --version 2>/dev/null || echo installed)"
-      printf '\n  Run %shypeframe%s to open the menu.\n\n' "$BOLD" "$NC"
-      exit 0
-    fi
+  if node_ok; then
+    warn "$1"
+    info "Installing with npm instead (Node.js $(node -p 'process.versions.node'))..."
+    npm_install
+    printf '\n  Run %shypeframe%s to open the menu.\n\n' "$BOLD" "$NC"
+    exit 0
   fi
   fail "$1 Install Node.js 20.3+ (https://nodejs.org) and run: npx hypeframe"
 }
+
+# ---- Android (Termux): everything from pkg, no questions (stdin is this script when piped from curl)
+termux_install() {
+  info "Android (Termux) detected: setting up Node.js, ffmpeg and Chromium with pkg, then hypeframe."
+  command -v pkg >/dev/null 2>&1 || fail "pkg (the Termux package manager) was not found. Install Termux from F-Droid: https://f-droid.org/packages/com.termux/"
+  local bin="${PREFIX:-/data/data/com.termux/files/usr}/bin"
+  pkgi() {
+    DEBIAN_FRONTEND=noninteractive pkg install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$@" </dev/null
+  }
+  if node_ok; then ok "Node.js $(node -p 'process.versions.node')"
+  else
+    info "Installing Node.js (nodejs-lts)..."
+    pkgi nodejs-lts || fail "pkg install nodejs-lts failed. Run: pkg update, then run this installer again."
+    hash -r
+  fi
+  if [ -x "$bin/ffmpeg" ]; then ok "ffmpeg"
+  else
+    info "Installing ffmpeg..."
+    pkgi ffmpeg || fail "pkg install ffmpeg failed. Run: pkg update, then run this installer again."
+  fi
+  if [ -n "$NO_RENDER" ]; then
+    detail "Chromium skipped (--no-render): renders run on another device or in the browser."
+  elif [ -x "$bin/chromium-browser" ] || [ -x "$bin/chromium" ]; then ok "Chromium"
+  else
+    info "Installing Chromium for renders (a large download, once)..."
+    # x11-repo adds a package source: its index must be fetched before chromium can be found
+    if pkgi x11-repo && { apt-get update </dev/null >/dev/null 2>&1 || true; } && pkgi chromium; then ok "Chromium"
+    else
+      warn "Chromium could not be installed; renders will run elsewhere for now."
+      detail "Try again later: pkg install x11-repo && pkg install chromium"
+    fi
+  fi
+  info "Installing hypeframe ${VERSION:-latest} with npm..."
+  npm_install
+  printf '\n  Run %shypeframe start%s to start the engine (or %shypeframe%s for the menu).\n' "$BOLD" "$NC" "$BOLD" "$NC"
+  printf '  %sKeep Termux open, and run %stermux-wake-lock%s%s first so Android does not stop the engine when the screen is off.%s\n' "$MUTED" "$NC$BOLD" "$NC" "$MUTED" "$NC"
+  printf '  %s✦ HypeFrame Web: https://hype-frame.com%s\n\n' "$VIOLET" "$NC"
+  exit 0
+}
+if [ -n "${TERMUX_VERSION:-}" ]; then termux_install; fi
 
 os="$(uname -s)"
 arch="$(uname -m)"
@@ -71,8 +129,9 @@ case "$os" in
   MINGW* | MSYS* | CYGWIN*) fail "On Windows use PowerShell: irm https://hype-frame.com/install.ps1 | iex" ;;
   *) npm_fallback "No hypeframe binary for $os." ;;
 esac
-if [ "$os" = linux ] && { [ -n "${TERMUX_VERSION:-}" ] || [ "$(uname -o 2>/dev/null)" = Android ]; }; then
-  npm_fallback "No hypeframe binary for Android."
+# Android outside Termux (another terminal app): no pkg to set things up, npm when Node.js is there
+if [ "$os" = linux ] && android; then
+  npm_fallback "No hypeframe binary for Android. Termux sets everything up by itself: https://f-droid.org/packages/com.termux/"
 fi
 case "$arch" in
   x86_64 | amd64) arch=x64 ;;

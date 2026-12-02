@@ -71,6 +71,17 @@ The installer downloads a single `hypeframe` program from
 `hypeframe`. To pick a version: `HYPEFRAME_VERSION=0.3.0` (bash: `curl … | HYPEFRAME_VERSION=0.3.0 bash`). To update
 later: `hypeframe update`.
 
+**Android** (in [Termux from F-Droid](https://f-droid.org/packages/com.termux/); the Play Store build is outdated)
+
+```bash
+pkg install -y curl && curl -fsSL https://hype-frame.com/install | bash
+termux-wake-lock; hypeframe start
+```
+
+On Termux the same installer sets everything up by itself with `pkg`: Node.js, ffmpeg and Chromium (for renders; a
+large download, once; skip it with `--no-render`), then hypeframe from npm. `termux-wake-lock` keeps Android from
+stopping the engine while the screen is off; keep Termux open.
+
 **With Node.js** (20.3 or newer), the npm package works the same:
 
 ```bash
@@ -81,7 +92,7 @@ npm i -g hypeframe     # keep it installed
 | | |
 |---|---|
 | System | Windows 10/11 (x64; ARM64 through emulation), macOS (Apple Silicon or Intel), Linux x64 or arm64 (glibc or musl/Alpine) |
-| Android | Through Termux with Node.js (`pkg install nodejs`, then `npx hypeframe`); the installer switches to npm there. Rendering needs Chromium; the HypeFrame app (APK) is the easier route. |
+| Android | Through Termux: the installer adds Node.js, ffmpeg and Chromium with `pkg`. Whether renders work depends on that Chromium build (`hypeframe doctor` tells); agents that ship only glibc programs cannot run there. |
 | iPhone / iPad | Cannot run the engine. Use HypeFrame Web with "In this browser" rendering. |
 | Chrome | Uses the installed Chrome or Edge. Without one, Chrome for Testing is downloaded once (about 150 MB). |
 | ffmpeg | Comes with the npm package. The standalone program downloads the same build once (about 28 MB) and checks its sha256. |
@@ -163,7 +174,7 @@ engine directly. Every menu item is also a command:
 | `hypeframe report` | Write a problem report (versions, settings, recent log) with tokens masked |
 | `hypeframe update` | Update to the latest version (runs the installer again, or `npm i -g hypeframe@latest` for an npm install) |
 | `hypeframe agent list` | AI agents on this machine and whether they are ready |
-| `hypeframe agent add\|login\|remove <id>` | Install an agent and log in (`claude-acp`, `antigravity-acp`, `codex-acp`, `opencode`), log in again, or remove it. An agent you already installed yourself is used as it is; `--download` takes the official download anyway |
+| `hypeframe agent add\|login\|remove <id>` | Install an agent and log in with your own account (`antigravity-acp`, `codex-acp`, `opencode`), log in again, or remove it. An agent you already installed yourself is used as it is; `--download` takes the official download anyway |
 
 | Option | Meaning |
 |---|---|
@@ -217,12 +228,16 @@ Chat with an AI agent that runs on this machine, from the Assistant page of Hype
 phone or tablet while the engine runs). Set each agent up once in the terminal: run `hypeframe`, choose **✦ AI
 assistant**, pick the agent, then **Install** and **Log in** (or `hypeframe agent add <id>`).
 
+Each agent signs in with **your own account and subscription**; HypeFrame pays for and passes on no AI service.
+
 | Agent | Id | Account |
 |---|---|---|
-| Claude Code | `claude-acp` | Anthropic API key (Anthropic allows subscription logins only in its own apps) |
-| Antigravity | `antigravity-acp` | its own login |
-| Codex | `codex-acp` | its own login |
-| OpenCode | `opencode` | its own login |
+| Antigravity | `antigravity-acp` | your Google account (including Google AI plans) |
+| Codex | `codex-acp` | your ChatGPT account (Plus, Pro…), through "Sign in with ChatGPT" |
+| OpenCode | `opencode` | the providers you set up in OpenCode |
+
+Claude Code is not offered: Anthropic does not allow Claude Pro/Max sign-in in other apps, only API keys. With a Claude
+subscription, use Claude's own apps and connect HypeFrame over MCP (HypeFrame Web → Settings → MCP).
 
 - Agents are downloaded from the official [ACP Registry](https://agentclientprotocol.com) and checked against its
   sha256. They run unmodified; HypeFrame talks to them over the Agent Client Protocol. An agent you installed yourself
@@ -238,7 +253,7 @@ assistant**, pick the agent, then **Install** and **Log in** (or `hypeframe agen
   - permission requests that name a place outside it are rejected without asking;
   - requests that name no place, and every terminal command, wait for your approval on the web, whatever the
     permission setting;
-  - agent modes that skip asking (such as Claude Code's "bypass permissions" or "accept edits" in your own Claude
+  - agent modes that skip asking (such as "bypass permissions", "accept edits" or "full access" in your own agent
     settings) are switched back to the normal mode for every chat.
 - An agent's own built-in tools that never ask (for example reading files) follow that agent's own settings, and
   HypeFrame does not sandbox the agent process. Keep each agent on its normal "ask" setting.
