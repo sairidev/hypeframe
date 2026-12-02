@@ -30,7 +30,8 @@ const program = (dir: string, name: string) => {
 };
 
 test('Chromium from pkg (chromium-browser) is found on PATH even without a `which` program', (t) => {
-  if (process.platform === 'win32') return t.skip('Windows looks in Program Files');
+  // the PATH search is the Linux / Android branch: Windows looks in Program Files, macOS in /Applications
+  if (process.platform !== 'linux' && process.platform !== 'android') return t.skip('PATH search is for Linux and Android');
   const bin = fs.mkdtempSync(path.join(DIR, 'bin-'));
   const chromium = program(bin, 'chromium-browser');
   assert.equal(withPath(bin, () => findChrome()), chromium);
