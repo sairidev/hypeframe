@@ -9,7 +9,7 @@ import { agentDir } from '../config/paths.js';
 import { downloadVerified } from '../render/ffmpeg.js';
 import { isStandalone } from '../util/runtime.js';
 import { isAndroid, onPath } from '../util/which.js';
-import { prepareLinux, rootfs, runInLinux } from './linux.js';
+import { prepareLinux, runInLinux } from './linux.js';
 import { fetchRegistry, isSupported, platformKey, type AgentId, type BinaryDist, type RegistryAgent } from './registry.js';
 import { writeInstalled, type InstalledAgent } from './store.js';
 
@@ -192,8 +192,10 @@ export interface LinuxSteps {
 async function installInLinux(a: RegistryAgent, id: string, progress: (percent: number) => void, steps: LinuxSteps, arch: string): Promise<{ launch: InstalledAgent['launch']; version: string }> {
   steps.prepare();
   if (id === 'antigravity-acp') {
-    if (!steps.run('curl -fsSL https://antigravity.google/cli/install.sh | bash')) throw new Error("Antigravity: Google's installer did not finish in the Linux mini");
-    if (!fs.existsSync(path.join(rootfs(), 'root', '.local', 'bin', 'agy'))) throw new Error('Antigravity: agy was not installed in the Linux mini');
+    // checked inside: agy can be a link that only resolves there, and the Ubuntu files are not at a fixed place
+    // (already there from an earlier try: not downloaded again)
+    if (!steps.run('(test -x /root/.local/bin/agy || curl -fsSL https://antigravity.google/cli/install.sh | bash) && test -x /root/.local/bin/agy'))
+      throw new Error("Antigravity: Google's installer did not finish in the Linux mini, or agy is not at /root/.local/bin/agy");
     return { launch: { cmd: '/root/.local/bin/agy', args: ['acp'], env: {}, linux: true }, version: a.version };
   }
   if (id === 'codex-acp') {

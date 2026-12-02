@@ -12,23 +12,23 @@ import { dataDir } from '../config/paths.js';
 import { onPath } from '../util/which.js';
 
 export const DISTRO = 'ubuntu';
-const prefix = () => process.env.PREFIX || '/data/data/com.termux/files/usr';
 export function linuxDir(): string {
   const d = path.join(dataDir(), 'linux');
   fs.mkdirSync(path.join(d, 'bin'), { recursive: true });
   return d;
 }
-/** Where proot-distro keeps the Ubuntu files. */
-export const rootfs = () => path.join(prefix(), 'var', 'lib', 'proot-distro', 'installed-rootfs', DISTRO);
 const readyFile = () => path.join(linuxDir(), 'siap');
 /** Links agents ask to open (one per line), opened in the phone's browser by watchOpenRequests(). */
 export const openFile = () => path.join(linuxDir(), 'buka-url');
 /** The HypeFrame tool bridge inside the Linux mini (stdio MCP <-> the engine's local HTTP route). */
 export const bridgeScript = () => path.join(linuxDir(), 'bin', 'hf-mcp-bridge');
 
-/** Everything is in place: proot-distro, Ubuntu, and the setup steps done once. */
+/**
+ * Everything is in place: proot-distro and the setup done once (our own mark). Where proot-distro keeps the Ubuntu
+ * files differs between its versions, so nothing here looks there: what is inside is checked from inside.
+ */
 export function linuxReady(): boolean {
-  return !!onPath('proot-distro') && fs.existsSync(path.join(rootfs(), 'usr', 'bin', 'env')) && fs.existsSync(readyFile());
+  return !!onPath('proot-distro') && fs.existsSync(readyFile());
 }
 
 /** A word for bash, single-quoted. */
@@ -94,12 +94,14 @@ export function writeHelpers() {
   fs.writeFileSync(bridgeScript(), BRIDGE_SH, { mode: 0o755 });
 }
 
+const runShown = (cmd: string, args: string[]) => spawnSync(cmd, args, { stdio: ['ignore', 'inherit', 'inherit'], env: { ...process.env, DEBIAN_FRONTEND: 'noninteractive' } }).status === 0;
+
 /**
- * Set the Linux mini up once: proot-distro (pkg), Ubuntu (proot-distro install), then certificates and curl inside.
- * `say` gets locale keys for the steps. Throws with the step that failed.
+ * Set the Linux mini up once: proot-distro (pkg), Ubuntu (proot-distro install, unless a container of that name is
+ * already there: checked by running a command in it), then certificates and curl inside. `say` gets locale keys for
+ * the steps; `run` runs a command and says whether it worked (tests). Throws with the step that failed.
  */
-export function prepareLinux(say: (key: string) => void = () => undefined) {
-  const run = (cmd: string, args: string[]) => spawnSync(cmd, args, { stdio: ['ignore', 'inherit', 'inherit'], env: { ...process.env, DEBIAN_FRONTEND: 'noninteractive' } }).status === 0;
+export function prepareLinux(say: (key: string) => void = () => undefined, run: (cmd: string, args: string[]) => boolean = runShown) {
   writeHelpers();
   if (linuxReady()) return;
   say('linux.preparing');
@@ -107,13 +109,13 @@ export function prepareLinux(say: (key: string) => void = () => undefined) {
     say('linux.pkg');
     if (!run('pkg', ['install', '-y', 'proot-distro'])) throw new Error('pkg install proot-distro');
   }
-  if (!fs.existsSync(path.join(rootfs(), 'usr', 'bin', 'env'))) {
+  const exists = () => run(...linuxCommand('/bin/true', []));
+  if (!exists()) {
     say('linux.distro');
-    if (!run('proot-distro', ['install', DISTRO])) throw new Error(`proot-distro install ${DISTRO}`);
+    if (!run('proot-distro', ['install', DISTRO]) && !exists()) throw new Error(`proot-distro install ${DISTRO}`);
   }
   say('linux.apt');
-  const [cmd, args] = linuxCommand('/bin/sh', ['-c', 'apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q ca-certificates curl']);
-  if (!run(cmd, args)) throw new Error('apt-get install ca-certificates curl');
+  if (!run(...linuxCommand('/bin/sh', ['-c', 'apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q ca-certificates curl']))) throw new Error('apt-get install ca-certificates curl');
   fs.writeFileSync(readyFile(), `${DISTRO}\n`);
   say('linux.ready');
 }

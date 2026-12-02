@@ -17,7 +17,7 @@ const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-linux-'));
 process.env.HYPEFRAME_DIR = DIR;
 const PREFIX = path.join(DIR, 'usr');
 process.env.PREFIX = PREFIX;
-const { linuxCommand, watchOpenRequests, openFile, BRIDGE_SH, rootfs } = await import('../src/agent/linux.js');
+const { linuxCommand, watchOpenRequests, openFile, BRIDGE_SH } = await import('../src/agent/linux.js');
 const { agentSpawn } = await import('../src/agent/acp.js');
 const { installAgent } = await import('../src/agent/install.js');
 const { mcpServerFor } = await import('../src/agent/service.js');
@@ -114,6 +114,39 @@ test('the bash bridge passes each message to the engine with the key and prints 
   assert.match(e.error.message, /not running/);
 });
 
+// ---- setting the Linux mini up: checked from inside, never by guessing where proot-distro keeps its files
+test('Linux mini setup: an Ubuntu that already exists is used (no second install), then apt; once ready, nothing runs', async () => {
+  const { prepareLinux } = await import('../src/agent/linux.js');
+  const bin = fs.mkdtempSync(path.join(DIR, 'pd-'));
+  fs.writeFileSync(path.join(bin, process.platform === 'win32' ? 'proot-distro.exe' : 'proot-distro'), '#!/bin/sh\n', { mode: 0o755 });
+  const oldPath = process.env.PATH;
+  process.env.PATH = bin;
+  const what = (cmd: string, args: string[]) => (cmd === 'proot-distro' && args[0] === 'install' ? 'install' : /apt-get/.test(fs.readFileSync(args.at(-1) as string, 'utf8')) ? 'apt' : /exec '\/bin\/true'/.test(fs.readFileSync(args.at(-1) as string, 'utf8')) ? 'cek' : `${cmd} ${args[0]}`);
+  try {
+    // the container is there (an earlier run, or made by hand) but setup did not finish
+    const calls: string[] = [];
+    prepareLinux(() => undefined, (cmd, args) => (calls.push(what(cmd, args)), true));
+    assert.deepEqual(calls, ['cek', 'apt']);
+    // ready: nothing runs again
+    const again: string[] = [];
+    prepareLinux(() => undefined, (cmd, args) => (again.push(what(cmd, args)), true));
+    assert.deepEqual(again, []);
+    // no container yet: installed, then apt
+    fs.rmSync(path.join(DIR, 'linux', 'siap'), { force: true });
+    const fresh: string[] = [];
+    let made = false;
+    prepareLinux(() => undefined, (cmd, args) => {
+      const w = what(cmd, args);
+      fresh.push(w);
+      if (w === 'install') made = true;
+      return w === 'cek' ? made : true;
+    });
+    assert.deepEqual(fresh, ['cek', 'install', 'apt']);
+  } finally {
+    process.env.PATH = oldPath;
+  }
+});
+
 // ---- installing on Android: Linux launches
 const fakeBin = Buffer.from('#!/bin/sh\necho fake\n');
 function tarGz(name: string, body: Buffer): Buffer {
@@ -161,7 +194,7 @@ port = (srv.address() as AddressInfo).port;
 process.env.HYPEFRAME_ACP_REGISTRY = `http://127.0.0.1:${port}/registry.json`;
 process.env.HYPEFRAME_CODEX_ACP_RELEASE = `http://127.0.0.1:${port}/codex-release`;
 const scripts: string[] = [];
-const linux = { prepare: () => undefined, run: (s: string) => (scripts.push(s), fs.mkdirSync(path.join(rootfs(), 'root', '.local', 'bin'), { recursive: true }), fs.writeFileSync(path.join(rootfs(), 'root', '.local', 'bin', 'agy'), 'x'), true) };
+const linux = { prepare: () => undefined, run: (s: string) => (scripts.push(s), true) };
 
 test('on Android OpenCode comes from the registry Linux (glibc) build and runs in the Linux mini', async () => {
   const a = await installAgent('opencode', () => undefined, { android: true, linux, arch: 'arm64' });
@@ -182,7 +215,11 @@ test('on Android Codex is codex-acp from its static Linux (musl, arm64) release,
 test("on Android Antigravity is installed inside the Linux mini with Google's own installer and runs as agy acp", async () => {
   const a = await installAgent('antigravity-acp', () => undefined, { android: true, linux, arch: 'arm64' });
   assert.match(scripts.at(-1) ?? '', /curl -fsSL https:\/\/antigravity\.google\/cli\/install\.sh \| bash/);
+  // checked inside the Linux mini (agy can be a link that only resolves there)
+  assert.match(scripts.at(-1) ?? '', /test -x \/root\/\.local\/bin\/agy/);
   assert.deepEqual([a.launch.cmd, a.launch.args, a.launch.linux], ['/root/.local/bin/agy', ['acp'], true]);
+  // the installer finished but agy is not there: a clear error
+  await assert.rejects(installAgent('antigravity-acp', () => undefined, { android: true, linux: { prepare: () => undefined, run: () => false }, arch: 'arm64' }), /Antigravity/);
 });
 
 test.after(() => {

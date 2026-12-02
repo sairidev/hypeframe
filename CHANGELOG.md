@@ -3,6 +3,15 @@
 All notable changes to the `hypeframe` npm package. Versions follow [semver](https://semver.org); before 1.0 a minor
 version may change commands.
 
+## 0.6.1 — 2026-12-02
+
+### Fixed
+
+- Android: the Linux mini and Antigravity are checked from inside instead of looking for Ubuntu's files where older
+  `proot-distro` versions kept them. 0.6.0 said "agy was not installed" right after Google's installer succeeded, and
+  tried to install Ubuntu a second time ("container 'ubuntu' already exists"). An Ubuntu that is already there is
+  used, and an Antigravity that is already installed is not downloaded again.
+
 ## 0.6.0 — 2026-12-02
 
 ### Added
