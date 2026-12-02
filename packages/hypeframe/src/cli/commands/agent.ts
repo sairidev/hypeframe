@@ -28,6 +28,14 @@ const io: LoginIo = {
     return p.isCancel(v) || !v ? null : String(v);
   },
   say: (s) => log.info(s),
+  ...(process.stdin.isTTY
+    ? {
+        confirm: async (question: string) => {
+          const v = await p.confirm({ message: question });
+          return !p.isCancel(v) && v === true;
+        },
+      }
+    : {}),
 };
 
 /** Ids offered: the four supported agents, plus test agents from a development registry. */
@@ -37,20 +45,32 @@ function ids(): string[] {
 
 export function listAgents() {
   console.log('');
-  console.log(table(ids().map((id) => [color.muted(agentName(id)), `${stateText(agentState(id))}${readInstalled().find((a) => a.id === id) ? color.muted(` ${icon.dot} ${readInstalled().find((a) => a.id === id)!.version}`) : ''}`])));
+  const info = (id: string) => {
+    const a = readInstalled().find((x) => x.id === id);
+    return a ? color.muted(` ${icon.dot} ${a.own ? t('agent.ownTag') : a.version}`) : '';
+  };
+  console.log(table(ids().map((id) => [color.muted(agentName(id)), `${stateText(agentState(id))}${info(id)}`])));
   console.log(`\n  ${color.muted(t('agent.webHint'))}\n`);
 }
 
-export async function addAgent(id: string): Promise<boolean> {
+/** `download`: the official download even when the agent is already on this computer. */
+export async function addAgent(id: string, download = false): Promise<boolean> {
   const known = isSupported(id) || (await fetchRegistry()).some((a) => a.id === id && a.distribution.local);
   if (!known) return log.error(t('agent.unknown', { id, list: SUPPORTED_AGENTS.join(', ') })), false;
   log.info(t('agent.installing', { name: agentName(id) }));
   let last = -10;
-  const a = await installAgent(id as never, (pc) => {
-    if (pc - last >= 20) (last = pc), log.detail(`${pc}%`);
-  });
-  log.ok(t('agent.installed', { name: a.name, version: a.version }));
-  return loginOne(id);
+  const a = await installAgent(
+    id as never,
+    (pc) => {
+      if (pc - last >= 20) (last = pc), log.detail(`${pc}%`);
+    },
+    { download },
+  );
+  if (a.own) log.ok(t('agent.own', { name: a.name, path: a.launch.cmd }));
+  else log.ok(t('agent.installed', { name: a.name, version: a.version }));
+  const ok = await loginOne(id);
+  if (!ok && a.own) log.detail(t('agent.ownFailed', { name: a.name, id }));
+  return ok;
 }
 
 export async function loginOne(id: string): Promise<boolean> {
@@ -66,7 +86,7 @@ export async function agentCommand(args: Args) {
   const [sub, id] = args.rest;
   if (!sub || sub === 'list') return listAgents();
   if (!id) return log.error('hypeframe agent add|login|remove <id>');
-  if (sub === 'add') return void (await addAgent(id));
+  if (sub === 'add') return void (await addAgent(id, args.flags.download === true));
   if (sub === 'login') {
     if (agentState(id) === 'none') return log.error(t('agent.notInstalledYet', { name: agentName(id) }));
     return void (await loginOne(id));

@@ -3,6 +3,7 @@
 // checked must be asked on the web, permissive agent modes are switched back to "default", and a dangling symlink
 // cannot be used to write outside the project folder.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -99,6 +100,67 @@ test('a dangling symlink inside the folder does not count as inside', (t) => {
   }
   assert.equal(insideFolder(folder, 'tautan.txt'), false);
   assert.equal(insideFolder(folder, 'biasa.txt'), true);
+});
+
+test('two agents that answer the same session id keep separate chats', async () => {
+  const { s, updates } = sessions({ FAKE_SID: 'sama', FAKE_QUICK: '1' });
+  const a = await s.open({ agentId: 'kembar-a', projectId: 'p1' });
+  const b = await s.open({ agentId: 'kembar-b', projectId: 'p2' });
+  assert.notEqual(a.sessionId, b.sessionId);
+  assert.equal(s.agentOf(a.sessionId), 'kembar-a');
+  assert.equal(s.agentOf(b.sessionId), 'kembar-b');
+  const ra = (await s.prompt(a.sessionId, 'x')) as any;
+  const rb = (await s.prompt(b.sessionId, 'x')) as any;
+  assert.notEqual(ra._pid, rb._pid, 'each prompt reaches its own agent');
+  assert.ok(updates.some((x) => x.sessionId === b.sessionId && x.u?.content?.text === `jawab ${rb._pid}`), 'updates carry the id the web knows');
+  assert.equal((await s.open({ agentId: 'kembar-b', projectId: 'p2', resumeId: b.sessionId })).dimuat, 'hidup');
+  await s.stopAll();
+});
+
+test('models and modes for the web leave out modes that skip asking; such a mode cannot be chosen', async () => {
+  const { s } = sessions({ FAKE_MODE: 'default', FAKE_MODELS: '1' });
+  const a = await s.open({ agentId: 'pilihan', projectId: 'p1' });
+  const opsi = a.opsi as any;
+  assert.deepEqual(opsi.modes.availableModes.map((m: any) => m.id), ['default']);
+  assert.deepEqual(opsi.models.availableModels.map((m: any) => m.modelId), ['m1', 'm2']);
+  assert.deepEqual(opsi.configOptions.find((c: any) => c.id === 'mode').options.map((o: any) => o.value), ['default']);
+  await assert.rejects(s.setOption(a.sessionId, { jenis: 'mode', id: 'mode', nilai: 'bypassPermissions' }), /not allowed/i);
+  await assert.rejects(s.setOption(a.sessionId, { jenis: 'opsi', id: 'mode', nilai: 'bypassPermissions' }), /not allowed/i);
+  assert.deepEqual(await s.setOption(a.sessionId, { jenis: 'model', id: 'model', nilai: 'm2' }), {});
+  const r = (await s.setOption(a.sessionId, { jenis: 'opsi', id: 'thought_level', nilai: 'high' })) as any;
+  assert.equal(r.configOptions.find((c: any) => c.id === 'thought_level').currentValue, 'high');
+  assert.ok(!JSON.stringify(r).includes('bypassPermissions'));
+  await assert.rejects(s.setOption('pilihan/tidak-ada', { jenis: 'model', id: 'model', nilai: 'm2' }), /session/i);
+  await s.stopAll();
+});
+
+test('the agent process does not start in the folder that holds its saved keys', async () => {
+  const { saveAgentEnv } = await import('../src/agent/store.js');
+  saveAgentEnv('kerja', { KUNCI: 'rahasia' });
+  const { s } = sessions({});
+  const a = await s.open({ agentId: 'kerja', projectId: 'p1' });
+  const cwd = path.resolve(String((a.init as any)._cwd));
+  assert.notEqual(cwd, path.join(DIR, 'agen', 'kerja'));
+  assert.ok(!fs.readdirSync(cwd).includes('env.json'), cwd);
+  await s.stopAll();
+});
+
+test('Windows path forms (UNC share, \\\\?\\ prefix, 8.3 short name) never count an outside file as inside', (t) => {
+  if (process.platform !== 'win32') return t.skip('Windows only');
+  const folder = fs.mkdtempSync(path.join(DIR, 'win-'));
+  const outside = fs.mkdtempSync(path.join(DIR, 'winluar-'));
+  const secret = path.join(outside, 'rahasia.txt');
+  fs.writeFileSync(secret, 'x');
+  const unc = (p: string) => `\\\\localhost\\${p[0]}$${p.slice(2)}`;
+  assert.equal(insideFolder(folder, unc(secret)), false);
+  assert.equal(insideFolder(folder, `\\\\?\\${secret}`), false);
+  assert.equal(insideFolder(folder, `${folder}\\..\\${path.basename(outside)}\\rahasia.txt`), false);
+  assert.equal(insideFolder(folder, secret.toUpperCase()), false);
+  const r = spawnSync('cmd.exe', ['/d', '/s', '/c', `"for %I in ("${outside}") do @echo %~sI"`], { encoding: 'utf8', windowsVerbatimArguments: true });
+  const short = String(r.stdout ?? '').trim();
+  if (short && short.toLowerCase() !== outside.toLowerCase()) assert.equal(insideFolder(folder, path.join(short, 'rahasia.txt')), false, short);
+  // the same forms of a file that IS inside: a plain yes/no, never an exception
+  for (const p of [unc(path.join(folder, 'a.txt')), `\\\\?\\${path.join(folder, 'a.txt')}`]) assert.equal(typeof insideFolder(folder, p), 'boolean');
 });
 
 test.after(() => fs.rmSync(DIR, { recursive: true, force: true }));

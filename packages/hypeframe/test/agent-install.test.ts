@@ -67,9 +67,10 @@ const registry = () => ({
     { id: 'tidak-didukung', name: 'X', version: '1', distribution: { binary: { [platformKey()]: { archive: `http://127.0.0.1:${port}/opencode.zip`, cmd: `./${exe}`, sha256: sha(zip) } } } },
   ],
 });
+let downloads = 0;
 const srv = http.createServer((q, r) => {
   if (q.url === '/registry.json') return r.end(JSON.stringify(registry()));
-  if (q.url === '/opencode.zip') return r.writeHead(200, { 'content-length': zip.length }), r.end(zip);
+  if (q.url === '/opencode.zip') return downloads++, r.writeHead(200, { 'content-length': zip.length }), r.end(zip);
   if (q.url === '/claude.tar.gz') return r.writeHead(200, { 'content-length': tgz.length }), r.end(tgz);
   r.writeHead(404).end();
 });
@@ -148,6 +149,46 @@ test('agent ids are checked before any file is touched (remove .. would delete ~
   fs.writeFileSync(path.join(DIR, 'penanda.txt'), 'x');
   for (const bad of ['..', '../..', 'a/b', 'A', '', 'x'.repeat(41)]) assert.throws(() => removeAgent(bad), /agent id/i, bad);
   assert.ok(fs.existsSync(path.join(DIR, 'penanda.txt')));
+});
+
+test('an agent the user installed before (on PATH) is used instead of downloading it again', async () => {
+  removeAgent('opencode');
+  const bin = fs.mkdtempSync(path.join(DIR, 'bin-'));
+  const own = path.join(bin, exe);
+  fs.writeFileSync(own, '#!/bin/sh\necho mine\n', { mode: 0o755 });
+  const oldPath = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${oldPath ?? ''}`;
+  downloads = 0;
+  try {
+    const a = await installAgent('opencode');
+    assert.equal(path.resolve(a.launch.cmd), path.resolve(own));
+    assert.deepEqual(a.launch.args, ['acp']);
+    assert.equal(a.own, true);
+    assert.equal(downloads, 0, 'nothing downloaded');
+    removeAgent('opencode');
+    assert.ok(fs.existsSync(own), "removing it from HypeFrame keeps the user's own copy");
+  } finally {
+    process.env.PATH = oldPath;
+  }
+});
+
+test('Claude Code login: a key already in the shell is used only after the user agrees, or with a notice', async () => {
+  const { loginAgent } = await import('../src/agent/login.js');
+  process.env.ANTHROPIC_API_KEY = 'sk-dari-shell';
+  const said: string[] = [];
+  try {
+    await loginAgent('claude-acp', { ask: async () => 'sk-diketik', say: (s) => void said.push(s), confirm: async () => false });
+    assert.equal(agentEnv('claude-acp').ANTHROPIC_API_KEY, 'sk-diketik');
+    await loginAgent('claude-acp', { ask: async () => null, say: (s) => void said.push(s), confirm: async () => true });
+    assert.equal(agentEnv('claude-acp').ANTHROPIC_API_KEY, 'sk-dari-shell');
+    said.length = 0;
+    saveAgentEnv('claude-acp', { ANTHROPIC_API_KEY: 'lama' });
+    await loginAgent('claude-acp', { ask: async () => null, say: (s) => void said.push(s) });
+    assert.equal(agentEnv('claude-acp').ANTHROPIC_API_KEY, 'sk-dari-shell');
+    assert.ok(said.some((s) => /ANTHROPIC_API_KEY/.test(s)), 'without a way to ask, the user is told which key was used');
+  } finally {
+    delete process.env.ANTHROPIC_API_KEY;
+  }
 });
 
 test.after(() => {

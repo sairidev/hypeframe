@@ -10,8 +10,8 @@
 export const PROTOCOL_VERSION = 1;
 
 /** Command kinds the engine accepts. The gateway filters too; the engine never relies on that. agen.* = chat with
- *  an agent on this engine (engine 0.4.0+). */
-export const ALLOWED_KINDS = ['status', 'kunci', 'agen.mulai', 'agen.kirim', 'agen.izin', 'agen.batal'] as const;
+ *  an agent on this engine (engine 0.4.0+); agen.opsi (model/mode) and agen.riwayat (saved history) since 0.5.0. */
+export const ALLOWED_KINDS = ['status', 'kunci', 'agen.mulai', 'agen.kirim', 'agen.izin', 'agen.batal', 'agen.opsi', 'agen.riwayat'] as const;
 export type CommandKind = (typeof ALLOWED_KINDS)[number];
 
 /** WebSocket close codes sent by the gateway to an engine. */
@@ -37,7 +37,9 @@ export interface Capabilities {
   agen?: AgentReady[];
 }
 
-/** Engine -> one web tab (ke = the tab key from Command.dari): run a HypeFrame tool there. */
+/** Engine -> one web tab (ke = the tab key from Command.dari): run a HypeFrame tool there. nama '_berkas' (0.5.0+) is
+ *  one piece of a file from the project folder: arg {id, i, n, nama, mime, ukuran, data: base64}; the last piece's
+ *  answer says which asset it became. */
 export interface EngineRequest {
   t: 'minta';
   ke: string;

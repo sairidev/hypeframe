@@ -11,6 +11,8 @@ export interface InstalledAgent {
   launch: { cmd: string; args: string[]; env: Record<string, string> };
   /** logged in and able to open a session (checked after login) */
   ready?: boolean;
+  /** the user's own copy found on PATH (installed before HypeFrame): used as it is, never deleted by HypeFrame */
+  own?: boolean;
 }
 
 export function setReady(id: string, ready: boolean) {

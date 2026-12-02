@@ -4,6 +4,7 @@
 // Anthropic allows Pro/Max subscriptions only in its own apps. "Ready" = the agent can open a session.
 import { spawnSync } from 'node:child_process';
 import { projectDir } from '../config/paths.js';
+import { t } from '../ui/locale.js';
 import { AcpProcess, type AuthMethod } from './acp.js';
 import { agentEnv, readInstalled, saveAgentEnv, setReady, type InstalledAgent } from './store.js';
 
@@ -11,6 +12,17 @@ export interface LoginIo {
   /** ask the user for a secret value (API key); null = cancelled or no terminal */
   ask(label: string): Promise<string | null>;
   say(text: string): void;
+  /** a yes/no question; absent when there is no terminal to ask in */
+  confirm?(question: string): Promise<boolean>;
+}
+
+/** A key already set in this shell: used only when the user agrees, or (no terminal to ask in) with a notice. */
+async function keyFromShell(name: string, io: LoginIo): Promise<string | null> {
+  const value = process.env[name];
+  if (!value) return null;
+  if (io.confirm) return (await io.confirm(t('agent.keyFromShellAsk', { name }))) ? value : null;
+  io.say(t('agent.keyFromShell', { name }));
+  return value;
 }
 
 const API_KEY_ONLY: Record<string, string> = { 'claude-acp': 'ANTHROPIC_API_KEY' };
@@ -42,7 +54,7 @@ export async function loginAgent(id: string, io: LoginIo): Promise<boolean> {
   if (!a) throw new Error(`Agent ${id} is not installed`);
   const onlyKey = API_KEY_ONLY[id];
   if (onlyKey) {
-    const value = process.env[onlyKey] || (await io.ask(onlyKey));
+    const value = (await keyFromShell(onlyKey, io)) || (await io.ask(onlyKey));
     if (!value) return false;
     saveAgentEnv(id, { [onlyKey]: value.trim() });
     return checkReady(id);
@@ -63,7 +75,7 @@ export async function loginAgent(id: string, io: LoginIo): Promise<boolean> {
     if (r.status !== 0) return (setReady(id, false), false);
   } else if (method && (method.type === 'env_var' || method.varName)) {
     const name = method.varName || method.id;
-    const value = process.env[name] || (await io.ask(name));
+    const value = (await keyFromShell(name, io)) || (await io.ask(name));
     if (!value) return false;
     saveAgentEnv(id, { [name]: value.trim() });
   }

@@ -3,6 +3,29 @@
 All notable changes to the `hypeframe` npm package. Versions follow [semver](https://semver.org); before 1.0 a minor
 version may change commands.
 
+## 0.5.0 — 2026-12-02
+
+### Added
+
+- Pick an agent's model, mode and other choices from HypeFrame Web. Modes that let an agent act without asking
+  (bypass, accept edits and the like) are not offered and are refused if sent; a session that starts in one is set
+  back to a mode that asks, also when the agent reports it as a "mode" choice.
+- Chat history is kept on the engine, in the project folder (`riwayat/`, at most 2 MB per chat), and handed to a tab
+  that has none, also after the engine restarted. A chat replayed by the agent is not saved twice.
+- `add_file_from_computer`: an agent can put an image, audio, video, font or Lottie/JSON file it made in the project
+  folder into the open HypeFrame project as an asset (up to 4 MB, sent to the tab in pieces under the relay limit).
+- An agent you installed yourself before (same program on `PATH`; on Windows an `.exe`) is used as it is instead of
+  being downloaded again, and removing it from HypeFrame leaves your copy alone. `hypeframe agent add <id> --download`
+  takes the official download anyway.
+
+### Changed
+
+- Session ids sent to the web are `<agent>/<session>`, so two agents that pick the same id cannot share a chat. Ids
+  saved by 0.4.0 still resume.
+- Agent processes start in an empty folder of their own (`agen/<id>/kerja`), not in the folder that holds `env.json`.
+- `agent login` asks before using an API key that is already set in the terminal (without a terminal to ask in, it
+  says which key it used).
+
 ## 0.4.0 — 2026-12-02
 
 ### Added

@@ -18,7 +18,7 @@ const DUMP = path.join(DIR, 'mcp.json');
 process.env.FAKE_DUMP = DUMP;
 const REG = path.join(DIR, 'registry.json');
 const fake = { local: { cmd: process.execPath, args: [path.join(HERE, 'fixtures', 'fake-agent.mjs')] } };
-fs.writeFileSync(REG, JSON.stringify({ version: '1', agents: [{ id: 'agen-uji', name: 'Agen Uji', version: '0.0.1', distribution: fake }, { id: 'agen-pelan', name: 'Agen Pelan', version: '0.0.1', distribution: fake }] }));
+fs.writeFileSync(REG, JSON.stringify({ version: '1', agents: [{ id: 'agen-uji', name: 'Agen Uji', version: '0.0.1', distribution: fake }, { id: 'agen-pelan', name: 'Agen Pelan', version: '0.0.1', distribution: fake }, { id: 'agen-pilih', name: 'Agen Pilih', version: '0.0.1', distribution: fake }] }));
 process.env.HYPEFRAME_ACP_REGISTRY = new URL(`file:///${REG.replace(/\\/g, '/')}`).href;
 
 const { installAgent, saveAgentEnv } = await import('../src/agent/install.js');
@@ -186,6 +186,90 @@ test('a shell command shown for approval keeps its quoting', () => {
   assert.equal(commandText({ sessionId: 's', options: [], toolCall: { toolCallId: 't', kind: 'execute', rawInput: { command: ['bash', '-lc', 'rm -rf "x y"'] } } }), 'bash -lc "rm -rf \\"x y\\""');
   assert.equal(commandText({ sessionId: 's', options: [], toolCall: { toolCallId: 't', kind: 'execute', rawInput: { command: 'ls -la' } } }), 'ls -la');
   assert.equal(commandText({ sessionId: 's', options: [], toolCall: { toolCallId: 't', kind: 'edit' } }), undefined);
+});
+
+// like the relay: the command kind always wins over a field of the same name in the body
+const cmd = (jenis: string, body: Record<string, unknown>) => ({ t: 'perintah' as const, dari: 'tabA', id: 'x', ...body, jenis });
+
+test('model and mode from the web: offered without modes that skip asking, changed with agen.opsi', async () => {
+  await installAgent('agen-pilih' as never);
+  saveAgentEnv('agen-pilih', { FAKE_MODELS: '1', FAKE_MODE: 'default', FAKE_QUICK: '1' });
+  assert.equal(await loginAgent('agen-pilih', { ask: async () => null, say: () => undefined }), true);
+  const a = await svc.work['agen.mulai'](cmd('agen.mulai', { agentId: 'agen-pilih', projectId: 'pilih_1', alat: [], tab: 'T1' }));
+  assert.deepEqual((a as any).opsi.models.availableModels.map((m: any) => m.modelId), ['m1', 'm2']);
+  assert.ok(!JSON.stringify((a as any).opsi).includes('bypassPermissions'));
+  assert.deepEqual(await svc.work['agen.opsi'](cmd('agen.opsi', { sessionId: a.sessionId, macam: 'model', id: 'model', nilai: 'm2' })), {});
+  await assert.rejects(svc.work['agen.opsi'](cmd('agen.opsi', { sessionId: a.sessionId, macam: 'mode', id: 'mode', nilai: 'bypassPermissions' })), /not allowed/i);
+  const r = (await svc.work['agen.opsi'](cmd('agen.opsi', { sessionId: a.sessionId, macam: 'opsi', id: 'thought_level', nilai: 'high' }))) as any;
+  assert.equal(r.configOptions.find((c: any) => c.id === 'thought_level').currentValue, 'high');
+});
+
+test('chat history is kept on the engine, in the project folder, and handed to a tab that has none', async () => {
+  const a = await svc.work['agen.mulai'](cmd('agen.mulai', { agentId: 'agen-pilih', projectId: 'pilih_2', alat: [], tab: 'T1' }));
+  await svc.work['agen.kirim'](cmd('agen.kirim', { sessionId: a.sessionId, teks: 'halo riwayat', tab: 'T1' }));
+  await until(() => news.find((n) => n.body.sessionId === a.sessionId && n.body.selesai));
+  const r = (await svc.work['agen.riwayat'](cmd('agen.riwayat', { sessionId: a.sessionId, projectId: 'pilih_2' }))) as any;
+  assert.equal(r.update[0].sessionUpdate, 'user_message_chunk');
+  assert.equal(r.update[0].content.text, 'halo riwayat');
+  assert.match(r.update.map((u: any) => u?.content?.text ?? '').join(''), /jawab \d+/);
+  assert.ok(Buffer.byteLength(JSON.stringify(r)) <= 180 * 1024);
+  assert.equal(fs.readdirSync(path.join(DIR, 'proyek', 'pilih_2', 'riwayat')).length, 1, 'saved in the project folder');
+  // after the engine restarted the chat is not live, but its history is still on disk
+  await svc.stop();
+  const lagi = createAgentService({ conn, port: () => port, bridge: bridgeLaunch() });
+  const r2 = (await lagi.work['agen.riwayat'](cmd('agen.riwayat', { sessionId: a.sessionId, projectId: 'pilih_2' }))) as any;
+  assert.equal(r2.update[0].content.text, 'halo riwayat');
+  // another project's chat is not found there, and an unknown chat is simply empty
+  assert.deepEqual(((await lagi.work['agen.riwayat'](cmd('agen.riwayat', { sessionId: a.sessionId, projectId: 'pilih_1' }))) as any).update, []);
+  assert.deepEqual(((await lagi.work['agen.riwayat'](cmd('agen.riwayat', { sessionId: 'agen-pilih/tidak-ada', projectId: 'pilih_2' }))) as any).update, []);
+  await lagi.stop();
+});
+
+test('a file the agent made in the project folder reaches the tab as an asset, in pieces under the relay limit', async () => {
+  let p2 = 0;
+  const svc2 = createAgentService({ conn, port: () => p2, bridge: bridgeLaunch() });
+  const srv2 = http.createServer(async (q, r) => {
+    if (!(await svc2.route(q, r, new URL(q.url || '/', 'http://x')))) r.writeHead(404).end();
+  });
+  await new Promise<void>((ok) => srv2.listen(0, '127.0.0.1', ok));
+  p2 = (srv2.address() as AddressInfo).port;
+  try {
+    await svc2.work['agen.mulai'](cmd('agen.mulai', { agentId: 'agen-pilih', projectId: 'proyek_f', alat: [{ name: 'create_project', description: 'x', inputSchema: { type: 'object' } }], tab: 'T1' }));
+    const url = toolUrl();
+    const call = async (args: unknown) =>
+      (await (await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${svc2.key}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'add_file_from_computer', arguments: args } }) })).json()) as any;
+    const list = (await (await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${svc2.key}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }) })).json()) as any;
+    assert.deepEqual(list.result.tools.map((t: any) => t.name), ['create_project', 'add_file_from_computer']);
+    const folder = path.join(DIR, 'proyek', 'proyek_f');
+    const big = (await import('node:crypto')).randomBytes(700 * 1024);
+    fs.writeFileSync(path.join(folder, 'gambar.png'), big);
+    requests.length = 0;
+    answer = { isError: false, content: [{ type: 'text', text: 'asset://a1' }] };
+    const j = await call({ path: 'gambar.png' });
+    assert.equal(j.result.isError, false, JSON.stringify(j));
+    assert.match(j.result.content[0].text, /asset:\/\/a1/);
+    const parts = requests.filter((r) => r.body.nama === '_berkas');
+    assert.ok(parts.length >= 4, String(parts.length));
+    for (const p of parts) assert.ok(Buffer.byteLength(JSON.stringify(p.body)) <= 200 * 1024);
+    assert.ok(Buffer.concat(parts.map((p) => Buffer.from(p.body.arg.data, 'base64'))).equals(big), 'the pieces add up to the file');
+    assert.deepEqual([parts.at(-1)?.body.arg.nama, parts.at(-1)?.body.arg.mime, parts.at(-1)?.body.arg.n], ['gambar.png', 'image/png', parts.length]);
+    // outside the folder, too large, or not a media file: refused before anything is sent
+    fs.writeFileSync(path.join(DIR, 'luar.png'), 'x');
+    const besar = path.join(folder, 'besar.mp4');
+    fs.writeFileSync(besar, '');
+    fs.truncateSync(besar, 5 * 1024 * 1024);
+    fs.writeFileSync(path.join(folder, 'alat.exe'), 'x');
+    requests.length = 0;
+    for (const p of ['../../luar.png', path.join(DIR, 'luar.png'), 'besar.mp4', 'alat.exe', 'tidak-ada.png']) {
+      const k = await call({ path: p });
+      assert.equal(k.result.isError, true, p);
+    }
+    assert.equal(requests.length, 0);
+  } finally {
+    answer = { isError: false, content: [{ type: 'text', text: 'ok' }] };
+    await svc2.stop();
+    srv2.close();
+  }
 });
 
 test.after(async () => {

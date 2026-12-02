@@ -12,7 +12,14 @@
 //   FAKE_LOAD   "1": supports session/load (replays one message; loads are counted in the prompt result)
 //   FAKE_NOLOC  "1": the prompt's first permission request has no locations (kind "read")
 //   FAKE_SLOW   ms between 150 single-letter chunks ("y") instead of 2000 at once (message budget test)
-// The prompt result carries _hasil so tests can see what the client answered.
+//   FAKE_SID    every session/new answers this same session id (two agents returning the same id)
+//   FAKE_MODELS "1": session/new also reports models (m1, m2) and configOptions (thought_level, and a "mode" select
+//               that offers bypassPermissions); set_model / set_config_option are answered
+//   FAKE_QUICK  "1": a prompt answers end_turn at once (no permissions, no files)
+//   FAKE_FILE   "1": in the first prompt, after the create_project call, write gambar.png (a 1x1 PNG with 200 KB of
+//               padding) in the project folder and call add_file_from_computer on it
+// The prompt result carries _hasil so tests can see what the client answered, and _pid (which process answered).
+// initialize answers _cwd (the working folder the process was started in).
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import readline from 'node:readline';
@@ -54,13 +61,20 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
   }
   if (m.method === 'initialize') {
     if (process.env.FAKE_HANG === 'init') return;
-    return send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: process.env.FAKE_LOAD === '1' }, authMethods: process.env.FAKE_AUTH ? JSON.parse(process.env.FAKE_AUTH) : [], agentInfo: { name: 'fake', version: '1' }, _echo: m.params } });
+    return send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: process.env.FAKE_LOAD === '1' }, authMethods: process.env.FAKE_AUTH ? JSON.parse(process.env.FAKE_AUTH) : [], agentInfo: { name: 'fake', version: '1' }, _echo: m.params, _cwd: process.cwd() } });
   }
   if (m.method === 'authenticate') return send({ id: m.id, result: {} });
-  const modes = () => (process.env.FAKE_MODE ? { modes: { currentModeId: process.env.FAKE_MODE, availableModes: ['default', 'acceptEdits', 'bypassPermissions'].map((x) => ({ id: x, name: x })) } } : {});
+  const config = (thought = 'low') => [
+    { id: 'thought_level', name: 'Thinking', type: 'select', currentValue: thought, options: [{ value: 'low', name: 'Low' }, { value: 'high', name: 'High' }] },
+    { id: 'mode', name: 'Mode', category: 'mode', type: 'select', currentValue: 'default', options: [{ value: 'default', name: 'Ask' }, { value: 'bypassPermissions', name: 'Bypass' }] },
+  ];
+  const models = () => (process.env.FAKE_MODELS === '1' ? { models: { currentModelId: 'm1', availableModels: [{ modelId: 'm1', name: 'Model 1' }, { modelId: 'm2', name: 'Model 2' }] }, configOptions: config() } : {});
+  const modes = () => ({ ...(process.env.FAKE_MODE ? { modes: { currentModeId: process.env.FAKE_MODE, availableModes: ['default', 'acceptEdits', 'bypassPermissions'].map((x) => ({ id: x, name: x })) } } : {}), ...models() });
+  if (m.method === 'session/set_model') return send({ id: m.id, result: {} });
+  if (m.method === 'session/set_config_option') return send({ id: m.id, result: { configOptions: config(m.params.configId === 'thought_level' ? m.params.value : 'low') } });
   if (m.method === 'session/new') {
     if (process.env.FAKE_HANG === 'new') return;
-    const id = `s${process.pid}-${sessions.size + 1}`; // unique across agent processes, like the UUIDs real agents use
+    const id = process.env.FAKE_SID || `s${process.pid}-${sessions.size + 1}`; // unique across agent processes, like the UUIDs real agents use
     sessions.set(id, m.params);
     if (process.env.FAKE_DUMP) (await import('node:fs')).writeFileSync(process.env.FAKE_DUMP, JSON.stringify(m.params.mcpServers ?? []));
     return send({ id: m.id, result: { sessionId: id, ...modes(), _echo: m.params } });
@@ -80,6 +94,11 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
     const s = sessions.get(m.params.sessionId);
     s.prompts = (s.prompts ?? 0) + 1;
     if (process.env.FAKE_CRASH === '1') process.exit(3);
+    if (process.env.FAKE_QUICK === '1') {
+      send({ method: 'session/update', params: { sessionId: m.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `jawab ${process.pid}` } } } });
+      return send({ id: m.id, result: { stopReason: 'end_turn', _pid: process.pid } });
+    }
+    if (process.env.FAKE_FILE === '1') send({ method: 'session/update', params: { sessionId: m.params.sessionId, update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'menimbang langkah' } } } });
     if (process.env.FAKE_SLOW)
       for (let i = 0; i < 150; i++) {
         send({ method: 'session/update', params: { sessionId: m.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'y' } } } });
@@ -102,7 +121,13 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
     if (s.prompts > 1 && process.env.FAKE_TOOL_DELAY) await new Promise((ok) => setTimeout(ok, Number(process.env.FAKE_TOOL_DELAY)));
     const args = process.env.FAKE_TOOL_ARGS ? JSON.parse(process.env.FAKE_TOOL_ARGS) : { name: 'Dari Agen' };
     const alat = process.env.FAKE_TOOL === '1' && s.mcpServers?.[0] ? await callMcp(s.mcpServers[0], 'create_project', args) : null;
-    return send({ id: m.id, result: { stopReason: 'end_turn', _hasil: { dalam: dalam.result, luar: luar.result, tulisLuar, tulisDalam, baca: baca.result, alat } } });
+    let berkas = null;
+    if (process.env.FAKE_FILE === '1' && s.prompts === 1 && s.mcpServers?.[0]) {
+      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+      (await import('node:fs')).writeFileSync(path.join(s.cwd, 'gambar.png'), Buffer.concat([png, Buffer.alloc(200 * 1024)]));
+      berkas = await callMcp(s.mcpServers[0], 'add_file_from_computer', { path: 'gambar.png' });
+    }
+    return send({ id: m.id, result: { stopReason: 'end_turn', _hasil: { dalam: dalam.result, luar: luar.result, tulisLuar, tulisDalam, baca: baca.result, alat, berkas } } });
   }
   if (m.id !== undefined) send({ id: m.id, error: { code: -32601, message: `Method not found: ${m.method}` } });
 });

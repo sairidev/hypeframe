@@ -8,7 +8,7 @@ import yauzl from 'yauzl';
 import { agentDir } from '../config/paths.js';
 import { downloadVerified } from '../render/ffmpeg.js';
 import { isStandalone } from '../util/runtime.js';
-import { fetchRegistry, isSupported, platformKey, type AgentId } from './registry.js';
+import { fetchRegistry, isSupported, platformKey, type AgentId, type RegistryAgent } from './registry.js';
 import { writeInstalled, type InstalledAgent } from './store.js';
 
 export { agentEnv, readInstalled, removeAgent, saveAgentEnv, type InstalledAgent } from './store.js';
@@ -91,15 +91,56 @@ function npxRunner(pkg: string, extra: string[] = []): InstalledAgent['launch'] 
   return { cmd: process.execPath, args: [npxCli, '-y', pkg, ...extra], env: {} };
 }
 
-export async function installAgent(id: AgentId, progress: (percent: number) => void = () => undefined): Promise<InstalledAgent> {
+/**
+ * A program on PATH, or null. Windows: only .exe (an npm .cmd shim cannot be started without a shell, which HypeFrame
+ * never uses); elsewhere: an executable file.
+ */
+export function onPath(name: string): string | null {
+  if (!/^[\w.@+-]{1,80}$/.test(name)) return null;
+  const file = process.platform === 'win32' ? (/\.exe$/i.test(name) ? name : `${name}.exe`) : name;
+  for (const dir of (process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
+    const f = path.join(dir, file);
+    try {
+      const st = fs.statSync(f);
+      if (st.isFile() && (process.platform === 'win32' || st.mode & 0o111)) return f;
+    } catch {
+      // not in this folder
+    }
+  }
+  return null;
+}
+
+/** The agent as the user installed it before (same program name as the official download, on PATH), or null. */
+function ownCopy(a: RegistryAgent): InstalledAgent['launch'] | null {
+  const bin = a.distribution.binary?.[platformKey()];
+  if (bin) {
+    const cmd = onPath(path.basename(bin.cmd).replace(/\.exe$/i, ''));
+    return cmd ? { cmd, args: bin.args ?? [], env: bin.env ?? {} } : null;
+  }
+  const npx = a.distribution.npx;
+  if (npx) {
+    // "@scope/name@1.2.3" -> "name": the program npm puts on PATH for these agents
+    const name = npx.package.replace(/(?!^)@[^@/]*$/, '').split('/').pop() ?? '';
+    const cmd = onPath(name);
+    return cmd ? { cmd, args: npx.args ?? [], env: npx.env ?? {} } : null;
+  }
+  return null;
+}
+
+/** `download`: the official download even when the agent is already on this computer (`agent add --download`). */
+export async function installAgent(id: AgentId, progress: (percent: number) => void = () => undefined, opts: { download?: boolean } = {}): Promise<InstalledAgent> {
   const a = (await fetchRegistry()).find((x) => x.id === id);
   if (!a) throw new Error(`Agent ${id} is not in the registry`);
   const local = a.distribution.local;
   if (!isSupported(id) && !local) throw new Error(`Agent ${id} is not supported`);
   let launch: InstalledAgent['launch'];
   const bin = a.distribution.binary?.[platformKey()];
+  const own = local || opts.download ? null : ownCopy(a);
   if (local) {
     launch = { cmd: local.cmd, args: local.args ?? [], env: {} };
+  } else if (own) {
+    // installed by the user before: used as it is, not downloaded a second time (spec §6.8)
+    launch = own;
   } else if (bin) {
     if (!/^[0-9a-f]{64}$/i.test(bin.sha256 || '')) throw new Error(`Agent ${id}: the registry gives no sha256; not installed`);
     const dir = path.join(agentDir(), id, a.version);
@@ -136,7 +177,7 @@ export async function installAgent(id: AgentId, progress: (percent: number) => v
     launch = { ...npxRunner(a.distribution.npx.package, a.distribution.npx.args), env: { ...(a.distribution.npx.env ?? {}) } };
     if (isStandalone()) launch.env.BUN_BE_BUN = '1';
   } else throw new Error(`Agent ${id} has no download for ${platformKey()}`);
-  const installed: InstalledAgent = { id, name: a.name, version: a.version, launch };
+  const installed: InstalledAgent = { id, name: a.name, version: a.version, launch, ...(own ? { own: true } : {}) };
   writeInstalled(installed);
   return installed;
 }

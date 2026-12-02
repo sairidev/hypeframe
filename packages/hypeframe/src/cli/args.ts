@@ -13,6 +13,8 @@ export interface Args {
     language?: string;
     help?: boolean;
     version?: boolean;
+    /** `agent add --download`: the official download even when the agent is already on this computer */
+    download?: boolean;
   };
 }
 
@@ -32,6 +34,7 @@ const SWITCH = new Map([
   ['-h', 'help'],
   ['--version', 'version'],
   ['-v', 'version'],
+  ['--download', 'download'],
 ] as const);
 const ALIAS: Record<string, string> = { keluar: 'logout', masuk: 'login', mulai: 'start', bantuan: 'help' };
 

@@ -21,4 +21,5 @@ You are running on the user's computer through the HypeFrame engine. The user ty
 - ${MCP_INSTRUCTIONS}
 - The user is usually not a programmer. Reply in their language (most write Indonesian), short and plain, without technical words.
 - When create_motion or create_audio waits for approval (the tool result says so), tell the user to check the editor in HypeFrame Web.
+- A file you made or downloaded in this folder (image, audio, video, font, Lottie/JSON, up to 4 MB) reaches the video only through add_file_from_computer, which returns its asset id (use it as asset://<id>).
 `;

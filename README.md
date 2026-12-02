@@ -1,7 +1,7 @@
 <p align="center">
   <b>◆ hypeframe</b><br>
   The local engine for <a href="https://hype-frame.com">HypeFrame Web</a>.<br>
-  Code clips, video renders and (soon) AI assistants run on your own machine. The web is just the screen.
+  Code clips, video renders and AI agents run on your own machine. The web is just the screen.
 </p>
 
 <p align="center">
@@ -109,7 +109,7 @@ npm i -g hypeframe     # keep it installed
 │  ○ Open HypeFrame Web
 │  ○ Render speed test
 │  ○ Render history
-│  ○ ✦ AI assistant on this machine (coming soon)
+│  ○ ✦ AI assistant (agents used from HypeFrame Web)
 │  ○ Start automatically
 │  ○ Settings
 │  ○ Check this machine
@@ -163,7 +163,7 @@ engine directly. Every menu item is also a command:
 | `hypeframe report` | Write a problem report (versions, settings, recent log) with tokens masked |
 | `hypeframe update` | Update to the latest version (runs the installer again, or `npm i -g hypeframe@latest` for an npm install) |
 | `hypeframe agent list` | AI agents on this machine and whether they are ready |
-| `hypeframe agent add\|login\|remove <id>` | Install an agent and log in (`claude-acp`, `antigravity-acp`, `codex-acp`, `opencode`), log in again, or remove it |
+| `hypeframe agent add\|login\|remove <id>` | Install an agent and log in (`claude-acp`, `antigravity-acp`, `codex-acp`, `opencode`), log in again, or remove it. An agent you already installed yourself is used as it is; `--download` takes the official download anyway |
 
 | Option | Meaning |
 |---|---|
@@ -225,7 +225,14 @@ assistant**, pick the agent, then **Install** and **Log in** (or `hypeframe agen
 | OpenCode | `opencode` | its own login |
 
 - Agents are downloaded from the official [ACP Registry](https://agentclientprotocol.com) and checked against its
-  sha256. They run unmodified; HypeFrame talks to them over the Agent Client Protocol.
+  sha256. They run unmodified; HypeFrame talks to them over the Agent Client Protocol. An agent you installed yourself
+  before (the same program on `PATH`; on Windows an `.exe`) is used instead of a second download, and **Remove** leaves
+  your copy alone.
+- The agent's model, mode and other choices can be picked on the web. Modes that skip asking are not offered there.
+- Chat history is kept in the project folder (`riwayat/`, up to 2 MB per chat) and in the browser. The gateway only
+  passes messages on.
+- A file the agent makes in the project folder (image, audio, video, font, Lottie/JSON, up to 4 MB) goes into the open
+  project with the `add_file_from_computer` tool.
 - Each chat works in `~/.hypeframe/proyek/<project>`. What HypeFrame enforces:
   - file reads and writes the agent asks HypeFrame to do outside that folder are refused;
   - permission requests that name a place outside it are rejected without asking;
@@ -242,7 +249,7 @@ assistant**, pick the agent, then **Install** and **Log in** (or `hypeframe agen
 ## Security and privacy
 
 - **Allowed messages only.** The engine accepts `status`, `kunci` (render key) and the agent chat messages
-  `agen.mulai`, `agen.kirim`, `agen.izin` and `agen.batal`, and nothing else. The gateway filters too, but the engine
+  `agen.mulai`, `agen.kirim`, `agen.izin`, `agen.batal`, `agen.opsi` and `agen.riwayat`, and nothing else. The gateway filters too, but the engine
   never relies on that. A chat message can only reach an agent you installed and logged in to on this machine; there is
   no remote terminal.
 - **Local render service** listens on `127.0.0.1` only. CORS is limited to the HypeFrame Web origin, with Chrome's
@@ -268,8 +275,9 @@ Found a vulnerability? See [SECURITY.md](SECURITY.md).
 ├── akun.json          device token (owner-readable only)
 ├── settings.json      name, GPU, language, addresses
 ├── mesin.kunci        one engine per folder
-├── agen/<id>/         installed AI agents (how to start them; API keys you typed, owner-readable only)
-├── proyek/<project>/  agent working folders (the only place agents may read and write)
+├── agen/<id>/         installed AI agents (how to start them; API keys you typed, owner-readable only;
+│                      kerja/ = the empty folder the agent process starts in)
+├── proyek/<project>/  agent working folders (the only place agents may read and write); riwayat/ = chat history
 ├── log/hypeframe.log  plain-text log, tokens masked (rotated at 1 MB)
 ├── cache/
 │   ├── chrome/        Chrome for Testing (when downloaded)

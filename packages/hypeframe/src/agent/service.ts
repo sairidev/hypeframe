@@ -7,13 +7,19 @@
 // same browser tab again after a reload/reconnect (`tab` id). Another tab opening the chat does not take the tools.
 // Messages to the gateway stay within its limits (300 per minute, 256 KB each): streamed updates of all sessions share
 // one message per tick, are slimmed (no images or raw tool input/output) and are measured in bytes.
+// Since 0.5.0: model/mode choices from the web (agen.opsi), the chat history kept in the project folder
+// (riwayat/<hash>.jsonl, read back with agen.riwayat), and add_file_from_computer, which sends a file the agent made
+// in the project folder to the tab in pieces (alat '_berkas'), where it becomes a project asset.
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import path from 'node:path';
 import type { AgentReady, Command } from '../../../protocol/src/index.js';
+import { projectDir } from '../config/paths.js';
 import { VERSION } from '../config/version.js';
 import { MCP_INSTRUCTIONS } from './instructions.js';
 import { isSupported } from './registry.js';
-import { AgentSessions, type PermissionRequest } from './session.js';
+import { AgentSessions, insideFolder, type PermissionRequest } from './session.js';
 import { agentEnv, readInstalled } from './store.js';
 
 export interface AgentConn {
@@ -44,6 +50,27 @@ const ERRORS: Record<string, string> = {
   tab: NOT_OPEN,
   terputus: 'The HypeFrame engine is offline right now. Try again in a moment.',
   waktu: 'HypeFrame Web did not answer in time. Make sure the HypeFrame Web tab is open, then try again.',
+};
+
+/** History file per chat: at most this big; when it grows past it, the older half is dropped. */
+const MAX_HISTORY = 2 * 1024 * 1024;
+/** How much of the history goes back to a tab in one answer. */
+const HISTORY_ANSWER = 170 * 1024;
+/** Files sent to the tab: at most this big (the relay carries them in pieces of PIECE base64 characters). */
+const MAX_FILE = 4 * 1024 * 1024;
+const PIECE = 150 * 1024;
+const MEDIA: Record<string, string> = {
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml',
+  mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4', aac: 'audio/aac',
+  mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime',
+  json: 'application/json', lottie: 'application/zip', ttf: 'font/ttf', otf: 'font/otf', woff: 'font/woff', woff2: 'font/woff2',
+};
+/** The one HypeFrame tool the engine itself answers (the others run in the tab). */
+export const FILE_TOOL = {
+  name: 'add_file_from_computer',
+  description:
+    'Add a file from the HypeFrame project folder on this computer (your working folder) to the HypeFrame project open in the web, as a project asset. Use it for images, audio, video, fonts or Lottie/JSON files you created or downloaded there. Files up to 4 MB. Returns the asset id to use in motion code as asset://<id>.',
+  inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'Path of the file, relative to the project folder (or absolute inside it).' } }, required: ['path'] },
 };
 
 type Update = { sessionUpdate?: string; content?: any; [k: string]: unknown };
@@ -110,12 +137,58 @@ export function commandText(req: PermissionRequest): string | undefined {
   return typeof c === 'string' ? c : String(req.toolCall.title ?? '');
 }
 
+/** Where the history of one chat is kept: the project folder, under a hash of the session id. */
+export function historyFile(projectId: string, sessionId: string): string {
+  return path.join(projectDir(projectId), 'riwayat', `${crypto.createHash('sha256').update(sessionId).digest('hex').slice(0, 32)}.jsonl`);
+}
+
+/** Append updates (already slimmed) to a chat's history; past MAX_HISTORY the older half is dropped. */
+function record(file: string, updates: unknown[]) {
+  if (!updates.length) return;
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.appendFileSync(file, `${updates.map((u) => JSON.stringify(u)).join('\n')}\n`);
+    if (fs.statSync(file).size > MAX_HISTORY) {
+      const text = fs.readFileSync(file, 'utf8');
+      const from = text.indexOf('\n', text.length - MAX_HISTORY / 2);
+      fs.writeFileSync(file, from >= 0 ? text.slice(from + 1) : '');
+    }
+  } catch {
+    // history is a convenience: a full disk must not stop the chat
+  }
+}
+
+/** The end of a chat's history, at most HISTORY_ANSWER bytes, oldest first. */
+function readHistory(file: string): { update: unknown[]; potong: boolean } {
+  let text = '';
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch {
+    return { update: [], potong: false };
+  }
+  const out: unknown[] = [];
+  let size = 0;
+  const lines = text.split('\n').filter(Boolean);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    size += Buffer.byteLength(lines[i]) + 1;
+    if (size > HISTORY_ANSWER) return { update: out.reverse(), potong: true };
+    try {
+      out.push(JSON.parse(lines[i]));
+    } catch {
+      // a line cut by a crash
+    }
+  }
+  return { update: out.reverse(), potong: false };
+}
+
 export function createAgentService(o: AgentServiceOptions) {
   const key = crypto.randomBytes(24).toString('base64url');
-  /** routeId -> the tab that runs this session's HypeFrame tools */
-  const routes = new Map<string, { dari: string; tab: string; alat: unknown[] }>();
+  /** routeId -> the tab that runs this session's HypeFrame tools (and the project folder it belongs to) */
+  const routes = new Map<string, { dari: string; tab: string; alat: unknown[]; projectId: string }>();
   const sessionRoute = new Map<string, string>();
   const permissions = new Map<string, (optionId: string | null) => void>();
+  /** sessionId -> its history file */
+  const histories = new Map<string, string>();
 
   // engine-wide budget for streamed updates: pending per session, one message per tick, round robin
   const pending = new Map<string, unknown[]>();
@@ -154,10 +227,13 @@ export function createAgentService(o: AgentServiceOptions) {
         ],
       },
     ],
-    onUpdate: (sessionId, list) => {
+    onUpdate: (sessionId, list, info) => {
       const p = pending.get(sessionId);
       if (p) p.push(...list);
       else pending.set(sessionId, [...list]);
+      // a replayed chat (session/load) is already in the history
+      const file = histories.get(sessionId);
+      if (file && !info?.replay) record(file, packUpdates(list).flat());
     },
     onPermission: (sessionId, req, info) =>
       new Promise((ok) => {
@@ -181,17 +257,18 @@ export function createAgentService(o: AgentServiceOptions) {
       const a = readInstalled().find((x) => x.id === agentId);
       if (!a) throw new Error('Agen belum dipasang di mesin ini.');
       if (!a.ready) throw new Error('Agen belum masuk akun di mesin ini.');
-      const { sessionId, dimuat, routeId } = await sessions.open({ agentId, projectId, resumeId: text(c, 'resume') || undefined });
+      const { sessionId, dimuat, routeId, opsi } = await sessions.open({ agentId, projectId, resumeId: text(c, 'resume') || undefined });
       const alat = Array.isArray(c.alat) ? c.alat : undefined;
       const r = routes.get(routeId);
-      if (!r) routes.set(routeId, { dari: c.dari, tab, alat: alat ?? [] });
+      if (!r) routes.set(routeId, { dari: c.dari, tab, alat: alat ?? [], projectId });
       else {
         // a live session re-attached: the tools move only to the same browser tab (reload / reconnect)
         if (tab && r.tab === tab) r.dari = c.dari;
         if (alat) r.alat = alat;
       }
       sessionRoute.set(sessionId, routeId);
-      return { sessionId, nama: a.name, sibuk: sessions.busy(sessionId), dimuat };
+      histories.set(sessionId, historyFile(projectId, sessionId));
+      return { sessionId, nama: a.name, sibuk: sessions.busy(sessionId), dimuat, opsi };
     },
     'agen.kirim': async (c: Command) => {
       const sessionId = text(c, 'sessionId');
@@ -200,6 +277,8 @@ export function createAgentService(o: AgentServiceOptions) {
       if (sessions.busy(sessionId)) throw new Error('Agen masih mengerjakan pesan sebelumnya.');
       const r = routes.get(routeId);
       if (r) (r.dari = c.dari), (r.tab = text(c, 'tab') || r.tab);
+      const file = histories.get(sessionId);
+      if (file) record(file, packUpdates([{ sessionUpdate: 'user_message_chunk', content: { type: 'text', text: text(c, 'teks') } }]).flat());
       sessions.prompt(sessionId, text(c, 'teks')).then(
         (res) => control(sessionId, { selesai: res.stopReason }),
         (e: Error) => control(sessionId, { galat: e.message.slice(0, 300) }),
@@ -214,7 +293,51 @@ export function createAgentService(o: AgentServiceOptions) {
       sessions.cancel(text(c, 'sessionId'));
       return {};
     },
+    /** A model, mode or other choice picked on the web (modes that skip asking are refused by the session). `macam`,
+     *  not `jenis`: on the wire `jenis` is the command kind itself. */
+    'agen.opsi': async (c: Command) => {
+      const macam = text(c, 'macam');
+      if (!['model', 'mode', 'opsi'].includes(macam)) throw new Error('Pilihan tidak dikenal.');
+      return sessions.setOption(text(c, 'sessionId'), { jenis: macam, id: text(c, 'id'), nilai: text(c, 'nilai') });
+    },
+    /** The saved history of a chat in this project folder (also after the engine restarted). */
+    'agen.riwayat': async (c: Command) => {
+      try {
+        return readHistory(historyFile(text(c, 'projectId'), text(c, 'sessionId')));
+      } catch {
+        return { update: [], potong: false };
+      }
+    },
   };
+
+  /** add_file_from_computer: the file goes to the session's tab in pieces; the tab adds it to the open project. */
+  async function sendFile(target: { dari: string }, projectId: string, args: unknown): Promise<{ isError: boolean; content: unknown[] }> {
+    const fail = (t: string) => ({ isError: true, content: [{ type: 'text', text: t }] });
+    const p = typeof (args as { path?: unknown })?.path === 'string' ? String((args as { path: string }).path) : '';
+    const folder = projectDir(projectId);
+    if (!p || !insideFolder(folder, p)) return fail(`Only files inside the HypeFrame project folder (${folder}) can be added.`);
+    const file = path.resolve(folder, p);
+    const st = fs.statSync(file, { throwIfNoEntry: false });
+    if (!st?.isFile()) return fail(`${p} is not a file in the project folder.`);
+    const nama = path.basename(file).slice(0, 120);
+    const mime = MEDIA[path.extname(file).slice(1).toLowerCase()];
+    if (!mime) return fail(`${nama}: only images, audio, video, fonts and Lottie/JSON files can be added to a HypeFrame project.`);
+    if (st.size > MAX_FILE) return fail(`${nama} is ${(st.size / 1048576).toFixed(1)} MB; files up to 4 MB can be sent to HypeFrame Web. Make it smaller (lower resolution or bitrate) and try again.`);
+    const data = fs.readFileSync(file).toString('base64');
+    const n = Math.max(1, Math.ceil(data.length / PIECE));
+    const id = crypto.randomBytes(8).toString('hex');
+    let last: Record<string, unknown> = {};
+    for (let i = 0; i < n; i++) {
+      last = await o.conn.request(target.dari, 'alat', { nama: '_berkas', arg: { id, i, n, nama, mime, ukuran: st.size, data: data.slice(i * PIECE, (i + 1) * PIECE) } });
+      if (last.ok === false) {
+        const error = String(last.error) in ERRORS ? String(last.error) : 'tab';
+        o.onToolError?.(error);
+        return fail(ERRORS[error]);
+      }
+      if (last.isError) return { isError: true, content: Array.isArray(last.content) ? last.content : [] };
+    }
+    return { isError: false, content: Array.isArray(last.content) ? last.content : [] };
+  }
 
   const reply = (res: ServerResponse, status: number, body?: unknown) => {
     res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
@@ -237,16 +360,19 @@ export function createAgentService(o: AgentServiceOptions) {
     }
     if (msg.id === undefined || msg.id === null) return reply(res, 202), true;
     const ok = (result: unknown) => reply(res, 200, { jsonrpc: '2.0', id: msg.id, result });
-    const target = routes.get(m[2]);
+    const found = routes.get(m[2]);
+    // a route belongs to one project folder: the address must name that project
+    const target = found && found.projectId === m[1] ? found : undefined;
     switch (msg.method) {
       case 'initialize':
         return ok({ protocolVersion: String(msg.params?.protocolVersion || '2025-06-18'), capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'hypeframe', title: 'HypeFrame', version: VERSION }, instructions: MCP_INSTRUCTIONS }), true;
       case 'ping':
         return ok({}), true;
       case 'tools/list':
-        return ok({ tools: target?.alat ?? [] }), true;
+        return ok({ tools: target ? [...target.alat, FILE_TOOL] : [] }), true;
       case 'tools/call': {
         if (!target) return o.onToolError?.('tab'), ok({ isError: true, content: [{ type: 'text', text: NOT_OPEN }] }), true;
+        if (msg.params?.name === FILE_TOOL.name) return ok(await sendFile(target, target.projectId, msg.params?.arguments)), true;
         const body = { nama: String(msg.params?.name ?? ''), arg: msg.params?.arguments ?? {} };
         if (bytes(body) > MAX_TOOL_ARGS) return ok({ isError: true, content: [{ type: 'text', text: `The arguments of ${body.nama} are too large to send to HypeFrame Web (over 200 KB). Split the work into smaller steps.` }] }), true;
         const a = await o.conn.request(target.dari, 'alat', body);

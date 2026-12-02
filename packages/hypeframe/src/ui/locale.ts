@@ -98,6 +98,11 @@ const id = {
   'agent.webHint': 'Mengobrol dengan agen dilakukan di HypeFrame Web, halaman Asisten, selama mesin menyala.',
   'agent.toolNoTab': 'Agen memanggil alat HypeFrame, tapi tab HypeFrame Web tidak terbuka. Buka HypeFrame Web lalu kirim pesannya lagi.',
   'agent.toolNoAnswer': 'Agen memanggil alat HypeFrame, tapi HypeFrame Web tidak menjawab. Pastikan tabnya terbuka.',
+  'agent.keyFromShellAsk': 'Pakai {name} yang sudah ada di terminal ini?',
+  'agent.keyFromShell': 'Memakai {name} dari terminal ini (disimpan untuk agen ini saja).',
+  'agent.own': '{name} sudah terpasang di komputer ini ({path}); yang itu dipakai, tidak diunduh lagi.',
+  'agent.ownFailed': 'Kalau {name} milikmu terlalu lama, pasang versi resmi: hypeframe agent add {id} --download',
+  'agent.ownTag': 'punyamu sendiri',
   'menu.agentReady': '{n} agen siap',
 
   'status.account': 'Akun',
@@ -278,6 +283,11 @@ const en: Record<Key, string> = {
   'agent.webHint': 'Chatting with agents happens in HypeFrame Web, on the Assistant page, while the engine runs.',
   'agent.toolNoTab': 'An agent called a HypeFrame tool, but no HypeFrame Web tab is open. Open HypeFrame Web and send the message again.',
   'agent.toolNoAnswer': 'An agent called a HypeFrame tool, but HypeFrame Web did not answer. Make sure its tab is open.',
+  'agent.keyFromShellAsk': 'Use the {name} already set in this terminal?',
+  'agent.keyFromShell': 'Using {name} from this terminal (saved for this agent only).',
+  'agent.own': '{name} is already installed on this computer ({path}); that copy is used, nothing is downloaded.',
+  'agent.ownFailed': 'If your own {name} is too old, install the official one: hypeframe agent add {id} --download',
+  'agent.ownTag': 'your own copy',
   'menu.agentReady': '{n} agents ready',
 
   'status.account': 'Account',

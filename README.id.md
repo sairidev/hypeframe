@@ -1,7 +1,7 @@
 <p align="center">
   <b>◆ hypeframe</b><br>
   Mesin lokal untuk <a href="https://hype-frame.com">HypeFrame Web</a>.<br>
-  Klip dari kode, render video, dan (segera) asisten AI berjalan di perangkatmu sendiri. Web hanya tampilannya.
+  Klip dari kode, render video, dan agen AI berjalan di perangkatmu sendiri. Web hanya tampilannya.
 </p>
 
 <p align="center">
@@ -107,7 +107,7 @@ npm i -g hypeframe     # pasang tetap
 │  ○ Buka HypeFrame Web
 │  ○ Tes kecepatan render
 │  ○ Riwayat render
-│  ○ ✦ Asisten AI di mesin (segera hadir)
+│  ○ ✦ Asisten AI (agen yang dipakai dari HypeFrame Web)
 │  ○ Nyala otomatis
 │  ○ Pengaturan
 │  ○ Periksa perangkat
@@ -160,6 +160,8 @@ menyala. Setiap pilihan menu juga ada sebagai perintah:
 | `hypeframe clean` | Hapus Chrome unduhan, cache halaman render, log lama, dan render yang gagal. Video yang sudah jadi tetap disimpan |
 | `hypeframe report` | Buat laporan masalah (versi, pengaturan, log terbaru) dengan token disamarkan |
 | `hypeframe update` | Perbarui ke versi terbaru (menjalankan pemasang lagi, atau `npm i -g hypeframe@latest` untuk pemasangan npm) |
+| `hypeframe agent list` | Agen AI di komputer ini dan apakah sudah siap |
+| `hypeframe agent add\|login\|remove <id>` | Pasang agen lalu masuk akun (`claude-acp`, `antigravity-acp`, `codex-acp`, `opencode`), masuk akun lagi, atau lepas. Agen yang sudah kamu pasang sendiri dipakai apa adanya; `--download` tetap mengambil unduhan resmi |
 
 | Pilihan | Arti |
 |---|---|
@@ -207,11 +209,43 @@ untuk paket Max, lalu browser).
 **Klip transparan** butuh Chrome yang bisa membuat VP9 dengan alpha. Chrome tanpa layar di Windows tidak bisa, jadi
 mesin menolaknya dengan cepat dan web membuatnya di tempat lain; terminal memberi tahu hal ini saat mesin menyala.
 
+## Agen AI
+
+Mengobrol dengan agen AI yang berjalan di komputer ini, dari halaman Asisten di HypeFrame Web (di komputer ini, atau di
+HP/tablet selama mesin menyala). Siapkan tiap agen sekali di terminal: jalankan `hypeframe`, pilih **✦ Asisten AI**,
+pilih agennya, lalu **Pasang dan masuk akun** (atau `hypeframe agent add <id>`).
+
+| Agen | Id | Akun |
+|---|---|---|
+| Claude Code | `claude-acp` | kunci API Anthropic (Anthropic hanya mengizinkan langganan di aplikasinya sendiri) |
+| Antigravity | `antigravity-acp` | cara masuknya sendiri |
+| Codex | `codex-acp` | cara masuknya sendiri |
+| OpenCode | `opencode` | cara masuknya sendiri |
+
+- Agen diunduh dari [ACP Registry](https://agentclientprotocol.com) resmi dan dicocokkan dengan sha256-nya, lalu
+  dijalankan tanpa diubah. Agen yang sudah kamu pasang sendiri (program yang sama di `PATH`; di Windows berkas `.exe`)
+  dipakai tanpa diunduh lagi, dan **Lepas** tidak menghapus salinan milikmu.
+- Setiap obrolan bekerja di `~/.hypeframe/proyek/<project>`. Yang dijaga HypeFrame:
+  - baca/tulis berkas lewat HypeFrame di luar folder itu ditolak;
+  - permintaan izin untuk tempat di luar folder itu ditolak tanpa ditanyakan;
+  - permintaan yang tidak menyebut tempat, dan setiap perintah terminal, menunggu persetujuanmu di web, apa pun setelan
+    izinnya;
+  - mode agen yang melewati izin (mis. "bypass permissions" atau "accept edits" di setelan Claude milikmu) dikembalikan
+    ke mode biasa di setiap obrolan, dan tidak ditawarkan di web.
+- Alat bawaan agen yang tidak pernah bertanya mengikuti setelan agen itu sendiri, dan HypeFrame tidak mengurung proses
+  agen. Biarkan setiap agen di setelan "tanya".
+- Model, mode, dan pilihan lain agen bisa dipilih di web.
+- Riwayat obrolan disimpan di folder project (`riwayat/`, paling besar 2 MB per obrolan) dan di browser. Gateway hanya
+  meneruskan.
+- Berkas yang dibuat agen di folder project (gambar, audio, video, huruf, Lottie/JSON, sampai 4 MB) masuk ke project
+  yang terbuka lewat alat `add_file_from_computer`.
+
 ## Keamanan dan privasi
 
-- **Hanya pesan yang diizinkan.** Mesin menerima `status` dan `kunci` (kunci render), selain itu ditolak. Gateway juga
-  menyaring, tetapi mesin tidak bergantung pada itu, jadi server tidak bisa menyuruh mesin menjalankan perintah
-  sembarangan. Terminal jarak jauh tidak ada.
+- **Hanya pesan yang diizinkan.** Mesin menerima `status`, `kunci` (kunci render), dan pesan obrolan agen
+  (`agen.mulai`, `agen.kirim`, `agen.izin`, `agen.batal`, `agen.opsi`, `agen.riwayat`), selain itu ditolak. Gateway juga
+  menyaring, tetapi mesin tidak bergantung pada itu. Pesan obrolan hanya sampai ke agen yang kamu pasang dan masuki
+  akunnya di komputer ini; terminal jarak jauh tidak ada.
 - **Layanan render lokal** hanya mendengarkan di `127.0.0.1`. CORS hanya untuk alamat HypeFrame Web, dengan izin akses
   jaringan lokal dari Chrome. Setiap render butuh tiket bertanda tangan (HMAC-SHA256) dengan kunci acak yang dibuat
   setiap mesin menyala; kunci itu hanya diberikan lewat gateway ke tab yang masuk dengan akun pemilik mesin.
@@ -221,8 +255,9 @@ mesin menolaknya dengan cepat dan web membuatnya di tempat lain; terminal member
   dicetak, dan disamarkan di berkas log maupun laporan masalah. Gateway hanya menyimpan sidiknya (sha256).
 - **Kode pancingan.** Jangan menyetujui kode yang tidak kamu jalankan sendiri. Bila kode diminta dari jaringan yang
   berbeda dengan browser kamu, halaman persetujuan menampilkan peringatan.
-- **Yang dikirim ke server:** nama perangkat, sistem operasi, versi mesin, kemampuan render, dan port lokal. Project
-  dan video tidak.
+- **Yang dikirim ke server:** nama perangkat, sistem operasi, versi mesin, kemampuan render, port lokal, dan daftar agen
+  (id, nama, siap). Obrolan agen lewat gateway ke tab browser milikmu sendiri dan tidak disimpan di sana. Project dan
+  video tidak dikirim.
 
 Menemukan celah keamanan? Lihat [SECURITY.md](SECURITY.md).
 
@@ -234,6 +269,9 @@ Menemukan celah keamanan? Lihat [SECURITY.md](SECURITY.md).
 ├── akun.json          token perangkat (hanya dibaca pemilik)
 ├── settings.json      nama, GPU, bahasa, alamat
 ├── mesin.kunci        satu mesin per folder
+├── agen/<id>/         agen AI terpasang (cara menjalankannya; kunci API yang kamu ketik, hanya bisa dibaca pemilik;
+│                      kerja/ = folder kosong tempat proses agen dimulai)
+├── proyek/<project>/  folder kerja agen (satu-satunya tempat agen boleh membaca dan menulis); riwayat/ = riwayat obrolan
 ├── log/hypeframe.log  log teks biasa, token disamarkan (diputar tiap 1 MB)
 ├── cache/
 │   ├── chrome/        Chrome for Testing (bila diunduh)
