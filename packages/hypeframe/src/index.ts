@@ -8,6 +8,8 @@ import { autostart } from './cli/commands/autostart.js';
 import { bench } from './cli/commands/bench.js';
 import { agentCommand } from './cli/commands/agent.js';
 import { runMcpBridge } from './agent/mcp-bridge.js';
+import { prepareLinuxChromium } from './agent/linux.js';
+import { isAndroid } from './util/which.js';
 import { config } from './cli/commands/config.js';
 import { doctor } from './cli/commands/doctor.js';
 import { history } from './cli/commands/history.js';
@@ -31,6 +33,7 @@ function help() {
     ['doctor', t('help.doctor')],
     ['bench', t('help.bench')],
     ['agent list|add|login|remove', t('help.agent')],
+    ['chromium', t('help.chromium')],
     ['history', t('help.history')],
     ['autostart on|off', t('help.autostart')],
     ['config', t('help.config')],
@@ -67,6 +70,17 @@ const COMMANDS: Record<string, (a: Args) => unknown> = {
   },
   bench: (a) => bench(a),
   agent: (a) => agentCommand(a),
+  // Android: Chromium for renders in the Linux mini when Termux's own package is not there (Google Play build)
+  chromium: () => {
+    if (!isAndroid()) return log.info(t('chromium.notNeeded'));
+    try {
+      prepareLinuxChromium((k) => log.info(t(k as Parameters<typeof t>[0])));
+      log.detail(t('chromium.restart'));
+    } catch (e) {
+      log.error(t('chromium.failed', { reason: (e as Error).message }));
+      process.exitCode = 1;
+    }
+  },
   'mcp-bridge': () => runMcpBridge(),
   history: () => history(),
   autostart: (a) => autostart(a.rest[0]),

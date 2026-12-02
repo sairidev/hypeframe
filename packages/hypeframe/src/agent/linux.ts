@@ -42,7 +42,7 @@ const VAR = /^[A-Za-z_][A-Za-z0-9_]*$/;
  * with a clean environment through a login shell, and how it joins arguments differs between its versions; a script
  * path has no spaces or quotes to lose.
  */
-export function linuxCommand(cmd: string, args: string[], env: Record<string, string> = {}): [string, string[]] {
+export function linuxCommand(cmd: string, args: string[], env: Record<string, string> = {}, distro: string = DISTRO): [string, string[]] {
   const hf = dataDir();
   const bin = path.join(linuxDir(), 'bin');
   const vars: Record<string, string> = {
@@ -67,7 +67,70 @@ export function linuxCommand(cmd: string, args: string[], env: Record<string, st
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = path.join(dir, `${crypto.createHash('sha256').update(script).digest('hex').slice(0, 24)}.sh`);
   if (!fs.existsSync(file)) fs.writeFileSync(file, script, { mode: 0o600 });
-  return ['proot-distro', ['login', DISTRO, '--shared-tmp', '--bind', `${hf}:${hf}`, '--', '/bin/bash', file]];
+  return ['proot-distro', ['login', distro, '--shared-tmp', '--bind', `${hf}:${hf}`, '--', '/bin/bash', file]];
+}
+
+// ---- Chromium for renders when Termux's own chromium package is not there (e.g. the Google Play build of Termux).
+// Debian's chromium in a "debian" container: Ubuntu ships chromium only as a snap, which cannot run under proot.
+export const CHROMIUM_DISTRO = 'debian';
+const chromiumReadyFile = () => path.join(linuxDir(), 'chromium-siap');
+/** The program the engine starts as Chrome: it hands the arguments to Debian's chromium in the Linux mini. */
+export const chromiumWrapper = () => (writeChromiumWrapper(), path.join(linuxDir(), 'bin', 'chromium-mini'));
+/** Debian's chromium was set up (hypeframe chromium). */
+export const linuxChromiumReady = () => fs.existsSync(chromiumReadyFile());
+
+/**
+ * The wrapper (Termux side) writes Chrome's arguments to a file, NUL-separated, and starts the inner script in the
+ * Debian container, which reads them back and starts chromium: proot-distro wraps commands in a login shell, which
+ * would split arguments like --host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1.
+ */
+function writeChromiumWrapper() {
+  const hf = dataDir();
+  const dir = linuxDir();
+  const shell = process.env.PREFIX ? `${process.env.PREFIX}/bin/sh` : '/bin/sh';
+  const inner = path.join(dir, 'bin', 'chromium-dalam');
+  const outer = `#!${shell}
+# HypeFrame: Chromium in the Linux mini (Debian) for renders. Arguments go through a file (see linux.ts).
+f="${path.join(dir, 'jalan')}/chromium-$$.args"
+mkdir -p "${path.join(dir, 'jalan')}"
+: > "$f"
+for a in "$@"; do printf '%s\\0' "$a" >> "$f"; done
+exec proot-distro login ${CHROMIUM_DISTRO} --shared-tmp --bind "${hf}:${hf}" -- /bin/bash "${inner}" "$f"
+`;
+  const innerScript = `#!/bin/bash
+# HypeFrame: start Debian's chromium with the arguments the engine passed (one per NUL in the file)
+args=()
+while IFS= read -r -d '' a; do args+=("$a"); done < "$1"
+rm -f "$1"
+exec "\${HF_CHROMIUM:-/usr/bin/chromium}" --no-sandbox --disable-dev-shm-usage "\${args[@]}"
+`;
+  fs.mkdirSync(path.join(dir, 'bin'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'bin', 'chromium-mini'), outer, { mode: 0o755 });
+  fs.writeFileSync(inner, innerScript, { mode: 0o755 });
+}
+
+/**
+ * Set Debian's chromium up once: proot-distro (pkg), a "debian" container (unless it is there: checked by running a
+ * command in it), then apt install chromium and fonts. `say` gets locale keys; `run` runs a command (tests).
+ */
+export function prepareLinuxChromium(say: (key: string) => void = () => undefined, run: (cmd: string, args: string[]) => boolean = runShown) {
+  writeChromiumWrapper();
+  if (linuxChromiumReady()) return;
+  say('chromium.preparing');
+  if (!onPath('proot-distro')) {
+    say('linux.pkg');
+    if (!run('pkg', ['install', '-y', 'proot-distro'])) throw new Error('pkg install proot-distro');
+  }
+  const exists = () => run(...linuxCommand('/bin/true', [], {}, CHROMIUM_DISTRO));
+  if (!exists()) {
+    say('chromium.distro');
+    if (!run('proot-distro', ['install', CHROMIUM_DISTRO]) && !exists()) throw new Error(`proot-distro install ${CHROMIUM_DISTRO}`);
+  }
+  say('chromium.apt');
+  if (!run(...linuxCommand('/bin/sh', ['-c', 'apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q chromium fonts-noto-core fonts-noto-color-emoji'], {}, CHROMIUM_DISTRO)))
+    throw new Error('apt-get install chromium');
+  fs.writeFileSync(chromiumReadyFile(), `${CHROMIUM_DISTRO}\n`);
+  say('chromium.ready');
 }
 
 /** The bash bridge: one JSON-RPC message per line in, POSTed to HF_MCP_URL with HF_MCP_KUNCI; answers out. */

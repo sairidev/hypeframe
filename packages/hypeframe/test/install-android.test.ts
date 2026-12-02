@@ -24,7 +24,7 @@ function termux(opts: { node?: string; have?: string[]; env?: Record<string, str
   stub('pkg', `echo "pkg $*" >> "${log}"\ncase "$*" in *chromium*) [ -n "$PKG_FAIL_CHROMIUM" ] && exit 1 ;; esac\nexit 0`);
   stub('npm', `echo "npm $*" >> "${log}"\nexit 0`);
   stub('apt-get', `echo "apt-get $*" >> "${log}"\nexit 0`);
-  stub('hypeframe', 'echo 0.5.1');
+  stub('hypeframe', `case "$1" in chromium) echo "hypeframe chromium" >> "${log}"; [ -n "$HF_CHROMIUM_FAIL" ] && exit 1; exit 0 ;; esac\necho 0.5.1`);
   if (opts.node) stub('node', `echo ${opts.node}`);
   for (const p of opts.have ?? []) fs.writeFileSync(path.join(prefix, 'bin', p), '#!/bin/sh\n', { mode: 0o755 });
   const r = spawnSync('bash', [INSTALL, ...(opts.args ?? [])], {
@@ -69,10 +69,27 @@ test('a Termux build that does not set TERMUX_VERSION (Google Play) is recognise
   assert.match(r.calls.find((c) => c.startsWith('npm install')) ?? '', /--ignore-scripts/);
 });
 
-test('Termux: Chromium that cannot be installed is a warning, not a failed install', (t) => {
+test('Termux without a chromium package (Google Play build): Chromium in the Linux mini, after hypeframe is installed', (t) => {
   if (!hasBash) return t.skip('needs bash');
-  const r = termux({ node: '22.11.0', have: ['ffmpeg'], env: { PKG_FAIL_CHROMIUM: '1' } });
+  const r = termux({ node: '22.11.0', have: ['ffmpeg'], env: { PKG_FAIL_CHROMIUM: '1' }, noVersion: true });
   assert.equal(r.status, 0, r.out);
-  assert.match(r.out, /pkg install x11-repo && pkg install chromium/);
+  const npm = r.calls.findIndex((c) => c.startsWith('npm install'));
+  const chromium = r.calls.indexOf('hypeframe chromium');
+  assert.ok(npm >= 0 && chromium > npm, r.calls.join('\n'));
+  assert.match(r.out, /Linux mini/);
+});
+
+test('Termux: Chromium that cannot be installed at all is a warning, not a failed install', (t) => {
+  if (!hasBash) return t.skip('needs bash');
+  const r = termux({ node: '22.11.0', have: ['ffmpeg'], env: { PKG_FAIL_CHROMIUM: '1', HF_CHROMIUM_FAIL: '1' } });
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /Try again later: hypeframe chromium/);
   assert.ok(r.calls.some((c) => c.startsWith('npm install')), r.calls.join('\n'));
+});
+
+test('Termux with renders turned off never sets Chromium up', (t) => {
+  if (!hasBash) return t.skip('needs bash');
+  const r = termux({ node: '22.11.0', have: ['ffmpeg'], env: { PKG_FAIL_CHROMIUM: '1', HYPEFRAME_NO_RENDER: '1' } });
+  assert.equal(r.status, 0, r.out);
+  assert.ok(!r.calls.includes('hypeframe chromium'), r.calls.join('\n'));
 });

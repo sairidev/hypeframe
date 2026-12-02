@@ -106,6 +106,7 @@ termux_install() {
     info "Installing ffmpeg..."
     pkgi ffmpeg || fail "pkg install ffmpeg failed. Run: pkg update, then run this installer again."
   fi
+  local chromium_later=""
   if [ -n "$NO_RENDER" ]; then
     detail "Chromium skipped (--no-render): renders run on another device or in the browser."
   elif [ -x "$bin/chromium-browser" ] || [ -x "$bin/chromium" ]; then ok "Chromium"
@@ -114,12 +115,20 @@ termux_install() {
     # x11-repo adds a package source: its index must be fetched before chromium can be found
     if pkgi x11-repo && { apt-get update </dev/null >/dev/null 2>&1 || true; } && pkgi chromium; then ok "Chromium"
     else
-      warn "Chromium could not be installed; renders will run elsewhere for now."
-      detail "Try again later: pkg install x11-repo && pkg install chromium"
+      # e.g. Termux from Google Play, which has no x11 packages: Debian's chromium in the Linux mini instead
+      warn "Chromium is not in this Termux's packages; using Chromium in a Linux mini (Debian) instead."
+      chromium_later=1
     fi
   fi
   info "Installing hypeframe ${VERSION:-latest} with npm..."
   npm_install
+  if [ -n "$chromium_later" ]; then
+    if hypeframe chromium </dev/null; then ok "Chromium (Linux mini)"
+    else
+      warn "Chromium could not be installed; renders will run elsewhere for now."
+      detail "Try again later: hypeframe chromium"
+    fi
+  fi
   printf '\n  Run %shypeframe start%s to start the engine (or %shypeframe%s for the menu).\n' "$BOLD" "$NC" "$BOLD" "$NC"
   printf '  %sKeep Termux open, and run %stermux-wake-lock%s%s first so Android does not stop the engine when the screen is off.%s\n' "$MUTED" "$NC$BOLD" "$NC" "$MUTED" "$NC"
   printf '  %s✦ HypeFrame Web: https://hype-frame.com%s\n\n' "$VIOLET" "$NC"

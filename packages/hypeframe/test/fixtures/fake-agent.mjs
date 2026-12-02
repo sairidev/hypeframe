@@ -18,11 +18,24 @@
 //   FAKE_QUICK  "1": a prompt answers end_turn at once (no permissions, no files)
 //   FAKE_FILE   "1": in the first prompt, after the create_project call, write gambar.png (a 1x1 PNG with 200 KB of
 //               padding) in the project folder and call add_file_from_computer on it
+//   FAKE_LINK   with --masuk (terminal login): append this link to FAKE_OPEN_FILE (like xdg-open in the Linux mini)
+//               and wait until the file FAKE_OPENED exists (the browser "finished"); exit 0, or 1 after 5 s
+//   FAKE_ERRLINK  authenticate prints this link on stderr, then waits for FAKE_OPENED (up to 5 s) before answering
 // The prompt result carries _hasil so tests can see what the client answered, and _pid (which process answered).
 // initialize answers _cwd (the working folder the process was started in).
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
+
+const waitOpened = async () => {
+  for (const end = Date.now() + 5000; Date.now() < end; await new Promise((ok) => setTimeout(ok, 50))) if (fs.existsSync(process.env.FAKE_OPENED)) return true;
+  return false;
+};
+if (process.argv.includes('--masuk')) {
+  fs.appendFileSync(process.env.FAKE_OPEN_FILE, `${process.env.FAKE_LINK}\n`);
+  process.exit((await waitOpened()) ? 0 : 1);
+}
 
 let nextId = 1000;
 let loads = 0;
@@ -63,7 +76,13 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
     if (process.env.FAKE_HANG === 'init') return;
     return send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: process.env.FAKE_LOAD === '1' }, authMethods: process.env.FAKE_AUTH ? JSON.parse(process.env.FAKE_AUTH) : [], agentInfo: { name: 'fake', version: '1' }, _echo: m.params, _cwd: process.cwd() } });
   }
-  if (m.method === 'authenticate') return send({ id: m.id, result: {} });
+  if (m.method === 'authenticate') {
+    if (process.env.FAKE_ERRLINK) {
+      process.stderr.write(`Open this link to sign in:\n  ${process.env.FAKE_ERRLINK}\n`);
+      if (!(await waitOpened())) return send({ id: m.id, error: { code: -32000, message: 'not signed in' } });
+    }
+    return send({ id: m.id, result: {} });
+  }
   const config = (thought = 'low') => [
     { id: 'thought_level', name: 'Thinking', type: 'select', currentValue: thought, options: [{ value: 'low', name: 'Low' }, { value: 'high', name: 'High' }] },
     { id: 'mode', name: 'Mode', category: 'mode', type: 'select', currentValue: 'default', options: [{ value: 'default', name: 'Ask' }, { value: 'bypassPermissions', name: 'Bypass' }] },

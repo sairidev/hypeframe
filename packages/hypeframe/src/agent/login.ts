@@ -2,7 +2,7 @@
 // own ACP methods: the agent's account sign-in first (a terminal login run right here, or the agent's own login
 // method through authenticate), an API key (env-var method, stored owner-only) only when it offers nothing else.
 // "Ready" = the agent can open a session.
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { projectDir } from '../config/paths.js';
 import { t } from '../ui/locale.js';
 import { AcpProcess, agentSpawn, type AuthMethod } from './acp.js';
@@ -14,6 +14,35 @@ export interface LoginIo {
   say(text: string): void;
   /** a yes/no question; absent when there is no terminal to ask in */
   confirm?(question: string): Promise<boolean>;
+  /** a sign-in link the agent printed while logging in: opened in the phone's browser on Android, shown everywhere */
+  link?(url: string): void;
+}
+
+/** A sign-in link in what an agent prints (Google, ChatGPT, device logins), not just any web address. */
+const SIGN_IN = /https?:\/\/[^\s"'<>]{8,2000}/g;
+const looksLikeSignIn = (u: string) => /oauth|auth|login|signin|sign-in|device|accounts\./i.test(u);
+
+/** Calls `found` once per sign-in link in the text fed to it (whole lines only: a link may come in pieces). */
+function linkScanner(found: (url: string) => void): (text: string) => void {
+  const seen = new Set<string>();
+  let rest = '';
+  return (text) => {
+    rest += text;
+    const end = rest.lastIndexOf('\n');
+    if (end < 0) return void (rest = rest.slice(-4096));
+    const lines = rest.slice(0, end);
+    rest = rest.slice(end + 1);
+    for (const u of lines.match(SIGN_IN) ?? []) if (looksLikeSignIn(u) && !seen.has(u)) (seen.add(u), found(u));
+  };
+}
+
+/** Run a command attached to this terminal and wait for it without blocking: the engine keeps watching for links. */
+function runAttached(cmd: string, args: string[], env: Record<string, string | undefined>): Promise<number | null> {
+  return new Promise((done) => {
+    const child = spawn(cmd, args, { stdio: 'inherit', env });
+    child.on('error', () => done(-1));
+    child.on('exit', (code) => done(code));
+  });
 }
 
 /** A key already set in this shell: used only when the user agrees, or (no terminal to ask in) with a notice. */
@@ -58,6 +87,8 @@ export async function loginAgent(id: string, io: LoginIo): Promise<boolean> {
   if (!a) throw new Error(`Agent ${id} is not installed`);
   const proc = new AcpProcess();
   let method: AuthMethod | undefined;
+  // the agent's own login may only print its link (stderr): pass it on, so a phone user can tap instead of copying
+  if (io.link) proc.on('stderr', linkScanner(io.link));
   try {
     const init = await proc.start(a, projectDir('_cek'), agentEnv(id));
     method = pick(init.authMethods ?? []);
@@ -68,10 +99,10 @@ export async function loginAgent(id: string, io: LoginIo): Promise<boolean> {
   }
   if (method?.type === 'terminal') {
     io.say(method.name || method.description || id);
-    // (inside the Linux mini on Android, like every start of this agent)
+    // (inside the Linux mini on Android, like every start of this agent). Not spawnSync: while it waits, the engine
+    // must stay free to hand the link the agent opens (xdg-open in the Linux mini) to the phone's browser
     const [cmd, args, env] = agentSpawn(a, { ...agentEnv(id), ...(method.env ?? {}) }, method.args ?? []);
-    const r = spawnSync(cmd, args, { stdio: 'inherit', env });
-    if (r.status !== 0) return (setReady(id, false), false);
+    if ((await runAttached(cmd, args, env)) !== 0) return (setReady(id, false), false);
   } else if (method && isKey(method)) {
     const name = method.varName || method.id;
     const value = (await keyFromShell(name, io)) || (await io.ask(name));

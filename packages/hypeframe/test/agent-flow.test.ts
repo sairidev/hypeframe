@@ -18,12 +18,13 @@ const DUMP = path.join(DIR, 'mcp.json');
 process.env.FAKE_DUMP = DUMP;
 const REG = path.join(DIR, 'registry.json');
 const fake = { local: { cmd: process.execPath, args: [path.join(HERE, 'fixtures', 'fake-agent.mjs')] } };
-fs.writeFileSync(REG, JSON.stringify({ version: '1', agents: [{ id: 'agen-uji', name: 'Agen Uji', version: '0.0.1', distribution: fake }, { id: 'agen-pelan', name: 'Agen Pelan', version: '0.0.1', distribution: fake }, { id: 'agen-pilih', name: 'Agen Pilih', version: '0.0.1', distribution: fake }, { id: 'agen-masuk', name: 'Agen Masuk', version: '0.0.1', distribution: fake }, { id: 'agen-kunci', name: 'Agen Kunci', version: '0.0.1', distribution: fake }] }));
+fs.writeFileSync(REG, JSON.stringify({ version: '1', agents: [{ id: 'agen-uji', name: 'Agen Uji', version: '0.0.1', distribution: fake }, { id: 'agen-pelan', name: 'Agen Pelan', version: '0.0.1', distribution: fake }, { id: 'agen-pilih', name: 'Agen Pilih', version: '0.0.1', distribution: fake }, { id: 'agen-masuk', name: 'Agen Masuk', version: '0.0.1', distribution: fake }, { id: 'agen-kunci', name: 'Agen Kunci', version: '0.0.1', distribution: fake }, { id: 'agen-terminal', name: 'Agen Terminal', version: '0.0.1', distribution: fake }, { id: 'agen-tautan', name: 'Agen Tautan', version: '0.0.1', distribution: fake }] }));
 process.env.HYPEFRAME_ACP_REGISTRY = new URL(`file:///${REG.replace(/\\/g, '/')}`).href;
 
 const { installAgent, saveAgentEnv } = await import('../src/agent/install.js');
 const { loginAgent } = await import('../src/agent/login.js');
 const { createAgentService, packUpdates, commandText } = await import('../src/agent/service.js');
+const { openFile, watchOpenRequests } = await import('../src/agent/linux.js');
 const { bridgeLaunch } = await import('../src/agent/mcp-bridge.js');
 /** The HypeFrame tool address the fake agent got with its last session (from FAKE_DUMP). */
 const toolUrl = () => {
@@ -70,6 +71,33 @@ test("login uses the agent's own account sign-in (Google, ChatGPT) before an API
   let asked = 0;
   assert.equal(await loginAgent('agen-masuk', { ask: async () => (asked++, null), say: () => undefined }), true);
   assert.equal(asked, 0, 'no API key asked for');
+});
+
+test('terminal login (Antigravity on a phone): the link the agent opens reaches the phone browser while the login still runs', async () => {
+  await installAgent('agen-terminal' as never);
+  const opened = path.join(DIR, 'dibuka-terminal');
+  const link = 'https://accounts.google.com/o/oauth2/auth?client_id=x&redirect_uri=http%3A%2F%2Flocalhost%3A8085';
+  saveAgentEnv('agen-terminal', { FAKE_AUTH: JSON.stringify([{ id: 'login', name: 'Sign in with Google', type: 'terminal', args: ['--masuk'] }]), FAKE_LINK: link, FAKE_OPEN_FILE: openFile(), FAKE_OPENED: opened });
+  const got: string[] = [];
+  // like loginOne on Android: the engine watches the file xdg-open writes to; the agent waits for the browser
+  const stop = watchOpenRequests((url) => (got.push(url), fs.writeFileSync(opened, url)), 50);
+  try {
+    assert.equal(await loginAgent('agen-terminal', { ask: async () => null, say: () => undefined }), true);
+  } finally {
+    stop();
+  }
+  assert.deepEqual(got, [link]);
+});
+
+test("a sign-in link the agent only prints (on stderr) is passed on to be opened and shown", async () => {
+  await installAgent('agen-tautan' as never);
+  const opened = path.join(DIR, 'dibuka-tautan');
+  const link = 'https://auth.openai.com/oauth/authorize?client_id=x&state=y';
+  saveAgentEnv('agen-tautan', { FAKE_AUTH: JSON.stringify([{ id: 'oauth', name: 'Log in with ChatGPT' }]), FAKE_ERRLINK: link, FAKE_OPENED: opened });
+  const links: string[] = [];
+  const io = { ask: async () => null, say: () => undefined, link: (u: string) => void (links.push(u), fs.writeFileSync(opened, u)) };
+  assert.equal(await loginAgent('agen-tautan', io), true);
+  assert.deepEqual(links, [link]);
 });
 
 test('an agent that only offers an API key: a key already in the shell is used only after the user agrees, or with a notice', async () => {

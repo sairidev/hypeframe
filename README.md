@@ -81,10 +81,11 @@ termux-wake-lock; hypeframe start
 ```
 
 On Termux the same installer sets everything up by itself with `pkg`: Node.js, ffmpeg and Chromium (for renders; a
-large download, once; skip it with `--no-render`), then hypeframe from npm. `termux-wake-lock` keeps Android from
-stopping the engine while the screen is off; keep Termux open. AI agents on a phone run in a Linux mini (Ubuntu under
-`proot-distro`), set up by itself the first time you add an agent (about 100 MB, once); their login opens in the
-phone's browser.
+large download, once; skip it with `--no-render`), then hypeframe from npm. Termux from Google Play has no chromium
+package: there the installer sets up Debian's chromium in a Linux mini instead (`hypeframe chromium`, about 300 MB,
+once). `termux-wake-lock` keeps Android from stopping the engine while the screen is off; keep Termux open. AI agents
+on a phone run in a Linux mini (Ubuntu under `proot-distro`), set up by itself the first time you add an agent (about
+100 MB, once); their sign-in opens in the phone's browser by itself, where you pick your account.
 
 **With Node.js** (20.3 or newer), the npm package works the same:
 

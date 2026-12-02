@@ -14,8 +14,18 @@ version may change commands.
   back in parts. Up to 200 MB per project and 400 MB per video, one such render per account at a time; the files at the gateway are
   removed once the video is downloaded, cancelled or after 3 hours. The terminal says when such a render arrives, is
   sent back, fails or is cancelled.
-- The installer recognises Termux by its `com.termux` folder too, not only by `TERMUX_VERSION` (towards the Google Play
-  build of Termux).
+- The installer recognises Termux by its `com.termux` folder too, not only by `TERMUX_VERSION` (the Google Play build
+  of Termux).
+- `hypeframe chromium`: Chromium for renders on Android phones whose Termux has no chromium package (the Google Play
+  build): Debian's chromium in the Linux mini (a `debian` container of proot-distro), started by the engine through a
+  small wrapper. The installer runs it by itself when `pkg install chromium` fails.
+
+### Fixed
+
+- Signing an agent in on a phone (Antigravity's Google sign-in): the link now opens in the phone's browser by itself,
+  where you only pick your account, instead of having to be copied out of Termux. The terminal sign-in used to block
+  the engine while it waited, so the link the agent opened was never handed to the browser. A sign-in link an agent
+  only prints is opened (phone) or shown (computer) too.
 
 ### Changed
 

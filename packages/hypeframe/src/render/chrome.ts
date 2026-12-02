@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { Browser, detectBrowserPlatform, getInstalledBrowsers, install, resolveBuildId } from '@puppeteer/browsers';
 import puppeteer from 'puppeteer-core';
+import { chromiumWrapper, linuxChromiumReady } from '../agent/linux.js';
 import { isAndroid, onPath } from '../util/which.js';
 
 /** Extra Chrome arguments for this platform: Termux has no Chromium sandbox (no setuid helper, no user namespaces). */
@@ -48,8 +49,12 @@ export async function cachedChrome(cacheDir: string): Promise<string | null> {
 export async function prepareChrome(cacheDir: string, progress: (percent: number, text: string) => void = () => undefined, opts: { android?: boolean } = {}): Promise<string> {
   const found = findChrome();
   if (found) return found;
-  // Chrome for Testing has no Android build: Chromium comes from Termux's own packages
-  if (opts.android ?? isAndroid()) throw new Error('Chromium belum terpasang. Di Termux jalankan: pkg install x11-repo && pkg install chromium');
+  // Chrome for Testing has no Android build: Chromium comes from Termux's own packages, or (when those are not there,
+  // e.g. the Google Play build of Termux) Debian's chromium in the Linux mini, set up with `hypeframe chromium`
+  if (opts.android ?? isAndroid()) {
+    if (linuxChromiumReady()) return chromiumWrapper();
+    throw new Error('Chromium belum terpasang. Jalankan: hypeframe chromium (atau di Termux: pkg install x11-repo && pkg install chromium)');
+  }
   const platform = detectBrowserPlatform();
   if (!platform) throw new Error('Sistem ini belum didukung untuk render (Chrome tidak tersedia).');
   const dir = path.join(cacheDir, 'chrome');

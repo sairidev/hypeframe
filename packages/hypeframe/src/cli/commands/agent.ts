@@ -97,14 +97,18 @@ export async function addAgent(id: string, download = false): Promise<boolean> {
 
 export async function loginOne(id: string): Promise<boolean> {
   log.info(t('agent.loggingIn', { name: agentName(id) }));
-  // Android: a login link the agent opens inside the Linux mini goes to the phone's browser (and is printed)
-  const stop = isAndroid()
-    ? watchOpenRequests((url) => {
-        log.info(t('linux.openUrl', { url }));
-        openOnPhone(url);
-      })
-    : () => undefined;
-  const ok = await loginAgent(id, io).finally(stop);
+  // A sign-in link (opened by the agent inside the Linux mini, or only printed by it): on a phone it opens in the
+  // browser by itself, where the user just picks their account (no copying out of Termux); elsewhere it is shown
+  // in case no browser opened. Each link once.
+  const shown = new Set<string>();
+  const link = (url: string) => {
+    if (shown.has(url)) return;
+    shown.add(url);
+    if (isAndroid() && openOnPhone(url)) log.info(t('linux.openUrl', { url }));
+    else log.detail(t('agent.loginLink', { url }));
+  };
+  const stop = isAndroid() ? watchOpenRequests(link) : () => undefined;
+  const ok = await loginAgent(id, { ...io, link }).finally(stop);
   if (ok) {
     log.ok(t('agent.loggedIn', { name: agentName(id) }));
     // what to do next, in the user's words: the engine must run, then the web's Assistant page
