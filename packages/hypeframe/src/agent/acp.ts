@@ -59,6 +59,9 @@ export class AcpProcess extends EventEmitter {
     const child = spawn(agent.launch.cmd, agent.launch.args, { cwd, env: { ...process.env, ...agent.launch.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     this.child = child;
     child.stderr?.on('data', (d) => (this.stderrTail = (this.stderrTail + d).slice(-4096)));
+    // an agent that exits at once closes its stdin: writing to it then fails with EPIPE, which must end this process
+    // object (its requests fail via 'exit'), never the whole engine as an uncaught error
+    child.stdin?.on('error', () => undefined);
     readline.createInterface({ input: child.stdout! }).on('line', (line) => this.receive(line));
     child.on('error', (e) => this.finish(e));
     child.on('exit', (code) => this.finish(null, code));

@@ -73,4 +73,23 @@ test('an agent that crashes is reported, and the next open starts a new process'
   await crash.s.stopAll();
 });
 
+test('an agent that exits at once fails its start; the engine does not crash (EPIPE on its closed stdin)', async () => {
+  const { AcpProcess } = await import('../src/agent/acp.js');
+  // a program that closes stdin and exits before reading anything, started many times to hit the race
+  const quitter = { ...agent, launch: { cmd: process.execPath, args: ['-e', 'process.stdin.destroy(); process.exit(0)'], env: {} } };
+  let uncaught: unknown = null;
+  const catcher = (e: unknown) => (uncaught = e);
+  process.on('uncaughtException', catcher);
+  try {
+    for (let i = 0; i < 5; i++) {
+      const p = new AcpProcess();
+      await assert.rejects(p.start(quitter, DIR, {}, 10_000));
+    }
+    await new Promise((ok) => setTimeout(ok, 300));
+    assert.equal(uncaught, null, String(uncaught));
+  } finally {
+    process.off('uncaughtException', catcher);
+  }
+});
+
 test.after(() => fs.rmSync(DIR, { recursive: true, force: true }));
