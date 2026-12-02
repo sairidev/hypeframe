@@ -21,6 +21,7 @@
 //   FAKE_LINK   with --masuk (terminal login): append this link to FAKE_OPEN_FILE (like xdg-open in the Linux mini)
 //               and wait until the file FAKE_OPENED exists (the browser "finished"); exit 0, or 1 after 5 s
 //   FAKE_ERRLINK  authenticate prints this link on stderr, then waits for FAKE_OPENED (up to 5 s) before answering
+//   FAKE_LOGOUT  "1": advertises auth.logout (ACP v1) and answers `logout` by writing the file FAKE_LOGOUT_FILE
 // The prompt result carries _hasil so tests can see what the client answered, and _pid (which process answered).
 // initialize answers _cwd (the working folder the process was started in).
 import { spawn } from 'node:child_process';
@@ -74,7 +75,11 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
   }
   if (m.method === 'initialize') {
     if (process.env.FAKE_HANG === 'init') return;
-    return send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: process.env.FAKE_LOAD === '1' }, authMethods: process.env.FAKE_AUTH ? JSON.parse(process.env.FAKE_AUTH) : [], agentInfo: { name: 'fake', version: '1' }, _echo: m.params, _cwd: process.cwd() } });
+    return send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: process.env.FAKE_LOAD === '1', ...(process.env.FAKE_LOGOUT === '1' ? { auth: { logout: {} } } : {}) }, authMethods: process.env.FAKE_AUTH ? JSON.parse(process.env.FAKE_AUTH) : [], agentInfo: { name: 'fake', version: '1' }, _echo: m.params, _cwd: process.cwd() } });
+  }
+  if (m.method === 'logout' && process.env.FAKE_LOGOUT === '1') {
+    fs.writeFileSync(process.env.FAKE_LOGOUT_FILE, 'keluar');
+    return send({ id: m.id, result: {} });
   }
   if (m.method === 'authenticate') {
     if (process.env.FAKE_ERRLINK) {

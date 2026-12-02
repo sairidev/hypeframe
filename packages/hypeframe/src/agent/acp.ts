@@ -18,7 +18,8 @@ export interface AuthMethod {
 }
 export interface InitResult {
   protocolVersion: number;
-  agentCapabilities?: { loadSession?: boolean; promptCapabilities?: Record<string, unknown>; mcpCapabilities?: Record<string, unknown> };
+  /** `auth.logout` present (ACP v1, stable since 2026-05): the agent signs out with the `logout` method */
+  agentCapabilities?: { loadSession?: boolean; promptCapabilities?: Record<string, unknown>; mcpCapabilities?: Record<string, unknown>; auth?: { logout?: unknown } };
   authMethods?: AuthMethod[];
   agentInfo?: { name?: string; title?: string; version?: string };
   [k: string]: unknown;

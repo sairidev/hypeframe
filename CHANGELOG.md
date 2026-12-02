@@ -3,6 +3,24 @@
 All notable changes to the `hypeframe` npm package. Versions follow [semver](https://semver.org); before 1.0 a minor
 version may change commands.
 
+## 0.8.2 — 2026-12-02
+
+### Added
+
+- Sign out of an agent: AI assistant menu > agent > Sign out, or `hypeframe agent logout <agent>`. Uses the agent's
+  own `logout` (ACP) when it offers one and removes the keys HypeFrame saved for it. Switch account now signs out
+  first, then signs in.
+- OpenCode with your own API: AI assistant menu > OpenCode > Use your own API URL. Any OpenAI-compatible address
+  (a provider, a company gateway, a local server) with its key; the model list is read from `<address>/models`.
+  HypeFrame writes its own `opencode.json` in the HypeFrame folder (your own OpenCode setup is not touched); the key
+  stays in the agent's owner-only `env.json` and the file only refers to it.
+
+### Fixed
+
+- Changing the model from HypeFrame Web failed with "unknown config option" for agents that make new choice ids per
+  chat (OpenCode): the web reused the ids of an older chat. The engine now keeps each chat's current choices
+  (including the agent's own updates) and finds a choice again by its name.
+
 ## 0.8.1 — 2026-12-02
 
 ### Fixed

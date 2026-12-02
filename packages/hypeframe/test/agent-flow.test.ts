@@ -18,11 +18,11 @@ const DUMP = path.join(DIR, 'mcp.json');
 process.env.FAKE_DUMP = DUMP;
 const REG = path.join(DIR, 'registry.json');
 const fake = { local: { cmd: process.execPath, args: [path.join(HERE, 'fixtures', 'fake-agent.mjs')] } };
-fs.writeFileSync(REG, JSON.stringify({ version: '1', agents: [{ id: 'agen-uji', name: 'Agen Uji', version: '0.0.1', distribution: fake }, { id: 'agen-pelan', name: 'Agen Pelan', version: '0.0.1', distribution: fake }, { id: 'agen-pilih', name: 'Agen Pilih', version: '0.0.1', distribution: fake }, { id: 'agen-masuk', name: 'Agen Masuk', version: '0.0.1', distribution: fake }, { id: 'agen-kunci', name: 'Agen Kunci', version: '0.0.1', distribution: fake }, { id: 'agen-terminal', name: 'Agen Terminal', version: '0.0.1', distribution: fake }, { id: 'agen-tautan', name: 'Agen Tautan', version: '0.0.1', distribution: fake }] }));
+fs.writeFileSync(REG, JSON.stringify({ version: '1', agents: [{ id: 'agen-uji', name: 'Agen Uji', version: '0.0.1', distribution: fake }, { id: 'agen-pelan', name: 'Agen Pelan', version: '0.0.1', distribution: fake }, { id: 'agen-pilih', name: 'Agen Pilih', version: '0.0.1', distribution: fake }, { id: 'agen-masuk', name: 'Agen Masuk', version: '0.0.1', distribution: fake }, { id: 'agen-kunci', name: 'Agen Kunci', version: '0.0.1', distribution: fake }, { id: 'agen-terminal', name: 'Agen Terminal', version: '0.0.1', distribution: fake }, { id: 'agen-tautan', name: 'Agen Tautan', version: '0.0.1', distribution: fake }, { id: 'agen-keluar', name: 'Agen Keluar', version: '0.0.1', distribution: fake }] }));
 process.env.HYPEFRAME_ACP_REGISTRY = new URL(`file:///${REG.replace(/\\/g, '/')}`).href;
 
 const { installAgent, saveAgentEnv } = await import('../src/agent/install.js');
-const { loginAgent } = await import('../src/agent/login.js');
+const { loginAgent, logoutAgent } = await import('../src/agent/login.js');
 const { createAgentService, packUpdates, commandText } = await import('../src/agent/service.js');
 const { openFile, watchOpenRequests } = await import('../src/agent/linux.js');
 const { bridgeLaunch } = await import('../src/agent/mcp-bridge.js');
@@ -98,6 +98,23 @@ test("a sign-in link the agent only prints (on stderr) is passed on to be opened
   const io = { ask: async () => null, say: () => undefined, link: (u: string) => void (links.push(u), fs.writeFileSync(opened, u)) };
   assert.equal(await loginAgent('agen-tautan', io), true);
   assert.deepEqual(links, [link]);
+});
+
+test("signing an agent out uses the agent's own logout (ACP); saved keys go too; without logout the user is told how to switch", async () => {
+  await installAgent('agen-keluar' as never);
+  const tanda = path.join(DIR, 'agen-keluar-logout');
+  saveAgentEnv('agen-keluar', { FAKE_AUTH: JSON.stringify([{ id: 'oauth', name: 'Log in' }]), FAKE_LOGOUT: '1', FAKE_LOGOUT_FILE: tanda, OPENAI_API_KEY: 'sk-rahasia' });
+  assert.equal(await loginAgent('agen-keluar', { ask: async () => null, say: () => undefined }), true);
+  const env = () => JSON.parse(fs.readFileSync(path.join(DIR, 'agen', 'agen-keluar', 'env.json'), 'utf8'));
+  const siap = () => JSON.parse(fs.readFileSync(path.join(DIR, 'agen', 'agen-keluar', 'agent.json'), 'utf8')).ready;
+  assert.equal(await logoutAgent('agen-keluar'), 'signed-out');
+  assert.ok(fs.existsSync(tanda), 'the agent was asked to log out');
+  assert.equal(env().OPENAI_API_KEY, undefined, 'the saved key is gone');
+  assert.equal(env().FAKE_LOGOUT, '1', 'other settings stay');
+  assert.equal(siap(), false, 'needs a login again');
+  // an agent without logout and without saved keys: nothing to do here, the answer says so
+  saveAgentEnv('agen-keluar', { FAKE_LOGOUT: '0' });
+  assert.equal(await logoutAgent('agen-keluar'), 'unsupported');
 });
 
 test('an agent that only offers an API key: a key already in the shell is used only after the user agrees, or with a notice', async () => {
@@ -262,6 +279,15 @@ test('model and mode from the web: offered without modes that skip asking, chang
   assert.equal(r.configOptions.find((c: any) => c.id === 'thought_level').currentValue, 'high');
 });
 
+test('a choice id the web kept from an older chat (agents like OpenCode make new ids per session) is matched by its name', async () => {
+  const a = await svc.work['agen.mulai'](cmd('agen.mulai', { agentId: 'agen-pilih', projectId: 'pilih_2', alat: [], tab: 'T1' }));
+  // photo 2026-12-02: "Model tidak bisa diganti: Invalid params: unknown config option: qtehukxfp52"
+  const r = (await svc.work['agen.opsi'](cmd('agen.opsi', { sessionId: a.sessionId, macam: 'opsi', id: 'qtehukxfp52', nama: 'Thinking', nilai: 'high' }))) as any;
+  assert.equal(r.configOptions.find((c: any) => c.id === 'thought_level').currentValue, 'high');
+  // no choice of that name any more: a clear message instead of the agent's "unknown config option"
+  await assert.rejects(svc.work['agen.opsi'](cmd('agen.opsi', { sessionId: a.sessionId, macam: 'opsi', id: 'zzz', nama: 'Gaya bicara', nilai: 'x' })), /new chat/i);
+});
+
 test('what agents do is reported for the terminal: starting, chat, message, choice, tool, done', async () => {
   const events: any[] = [];
   let p3 = 0;
@@ -367,5 +393,6 @@ test('a file the agent made in the project folder reaches the tab as an asset, i
 test.after(async () => {
   await svc.stop();
   srv.close();
-  fs.rmSync(DIR, { recursive: true, force: true });
+  // Windows: a stopped agent can hold its working folder for a moment (EBUSY)
+  fs.rmSync(DIR, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });

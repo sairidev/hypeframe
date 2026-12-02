@@ -61,6 +61,24 @@ export function agentEnv(id: string): Record<string, string> {
   }
 }
 
+/** Secret-looking variables (API keys, tokens) saved for an agent: what signing out removes. Returns their names. */
+export const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD/i;
+export function forgetAgentSecrets(id: string): string[] {
+  const gone = Object.keys(agentEnv(id)).filter((k) => SECRET_NAME.test(k));
+  removeAgentEnv(id, gone);
+  return gone;
+}
+
+/** Remove these variables from the agent's env.json. */
+export function removeAgentEnv(id: string, names: string[]) {
+  const env = agentEnv(id);
+  if (!names.some((k) => k in env)) return;
+  for (const k of names) delete env[k];
+  const f = path.join(folder(id), 'env.json');
+  fs.writeFileSync(`${f}.tmp`, JSON.stringify(env), { mode: 0o600 });
+  fs.renameSync(`${f}.tmp`, f);
+}
+
 export function saveAgentEnv(id: string, env: Record<string, string>) {
   fs.mkdirSync(folder(id), { recursive: true });
   const f = path.join(folder(id), 'env.json');

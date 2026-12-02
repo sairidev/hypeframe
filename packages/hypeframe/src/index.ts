@@ -32,7 +32,7 @@ function help() {
     ['open', t('help.open')],
     ['doctor', t('help.doctor')],
     ['bench', t('help.bench')],
-    ['agent list|add|login|remove', t('help.agent')],
+    ['agent list|add|login|logout|remove', t('help.agent')],
     ['chromium', t('help.chromium')],
     ['history', t('help.history')],
     ['autostart on|off', t('help.autostart')],

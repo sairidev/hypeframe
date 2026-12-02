@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { projectDir } from '../config/paths.js';
 import { t } from '../ui/locale.js';
 import { AcpProcess, agentSpawn, type AuthMethod } from './acp.js';
-import { agentEnv, readInstalled, saveAgentEnv, setReady, type InstalledAgent } from './store.js';
+import { agentEnv, forgetAgentSecrets, readInstalled, saveAgentEnv, setReady, type InstalledAgent } from './store.js';
 
 export interface LoginIo {
   /** ask the user for a secret value (API key); null = cancelled or no terminal */
@@ -80,6 +80,28 @@ const isKey = (m: AuthMethod) => m.type === 'env_var' || !!m.varName;
  */
 function pick(methods: AuthMethod[]): AuthMethod | undefined {
   return methods.find((m) => m.type === 'terminal') ?? methods.find((m) => (!m.type || m.type === 'agent') && !isKey(m)) ?? methods.find(isKey);
+}
+
+/**
+ * Sign an agent out on this machine: the agent's own `logout` (ACP v1, when it offers it) and the keys HypeFrame saved
+ * for it. 'signed-out' = the agent signed out, 'key-removed' = only saved keys were removed (key-only agents),
+ * 'unsupported' = nothing could be done here: switching accounts is then a new login (it replaces the old one).
+ */
+export async function logoutAgent(id: string): Promise<'signed-out' | 'key-removed' | 'unsupported'> {
+  const a: InstalledAgent | undefined = readInstalled().find((x) => x.id === id);
+  if (!a) throw new Error(`Agent ${id} is not installed`);
+  let signedOut = false;
+  const proc = new AcpProcess();
+  try {
+    const init = await proc.start(a, projectDir('_cek'), agentEnv(id));
+    if (init.agentCapabilities?.auth?.logout) signedOut = (await proc.request('logout', {}, 60_000).then(() => true, () => false)) || false;
+  } finally {
+    await proc.stop();
+  }
+  const keys = forgetAgentSecrets(id).length > 0;
+  if (!signedOut && !keys) return 'unsupported';
+  setReady(id, false);
+  return signedOut ? 'signed-out' : 'key-removed';
 }
 
 export async function loginAgent(id: string, io: LoginIo): Promise<boolean> {

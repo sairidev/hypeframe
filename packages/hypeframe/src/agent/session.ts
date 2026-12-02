@@ -152,7 +152,13 @@ export class AgentSessions {
     const proc = new AcpProcess();
     proc.onRequest = (m, p) => this.fromAgent(agentId, m, p);
     proc.onNotification = (m, p) => {
-      if (m === 'session/update') this.queue(`${agentId}/${String(p?.sessionId ?? '')}`, p?.update);
+      if (m !== 'session/update') return;
+      const key = `${agentId}/${String(p?.sessionId ?? '')}`;
+      // the agent's choices changed on its own: remember the current ones (their ids are what set_config_option takes)
+      const u = p?.update;
+      const s = this.sessions.get(key);
+      if (s && /^config_options?_update$/.test(String(u?.sessionUpdate ?? '')) && Array.isArray(u?.configOptions)) s.opsi = { ...s.opsi, configOptions: safeConfig(u.configOptions) };
+      this.queue(key, u);
     };
     proc.on('exit', (code: number | null) => {
       if (this.procs.get(agentId)?.proc === proc) this.procs.delete(agentId);
@@ -258,14 +264,23 @@ export class AgentSessions {
    * A model, mode or other choice picked on the web. A mode that skips asking is refused here, whatever the web sent.
    * Returns the agent's updated choices when it sends them (session/set_config_option).
    */
-  async setOption(sessionId: string, o: { jenis: string; id: string; nilai: string }): Promise<Record<string, unknown>> {
+  async setOption(sessionId: string, o: { jenis: string; id: string; nilai: string; nama?: string }): Promise<Record<string, unknown>> {
     const s = this.sessions.get(sessionId);
     if (!s) throw new Error('Unknown session');
     const e = this.procs.get(s.agentId);
     if (!e) throw new Error('Agent stopped');
-    const id = String(o.id ?? '').slice(0, 100);
+    let id = String(o.id ?? '').slice(0, 100);
     const value = String(o.nilai ?? '').slice(0, 200);
-    const config = (s.opsi?.configOptions as ConfigOption[] | undefined)?.find((c) => c.id === id);
+    const current = (s.opsi?.configOptions as ConfigOption[] | undefined) ?? [];
+    let config = current.find((c) => c.id === id);
+    if (!config && current.length && o.jenis !== 'model' && o.jenis !== 'mode') {
+      // an id the web kept from an older chat (some agents, e.g. OpenCode, make new ids per session): the current
+      // choice with the same name or category; none = say so instead of the agent's "unknown config option"
+      const hint = String(o.nama ?? '').trim().toLowerCase();
+      config = hint ? current.find((c) => String(c.name ?? '').trim().toLowerCase() === hint || String(c.category ?? '').toLowerCase() === hint) : undefined;
+      if (!config) throw new Error('This choice is no longer offered by the agent. Start a new chat to see its current choices.');
+      id = String(config.id);
+    }
     const modeLike = o.jenis === 'mode' || (o.jenis !== 'model' && (isModeOption(config) || /mode/i.test(id)));
     if (modeLike && UNSAFE_MODE.test(value)) throw new Error('A mode that skips asking is not allowed in HypeFrame');
     if (o.jenis === 'model') return (await e.proc.request('session/set_model', { sessionId: s.id, modelId: value }, 15_000), {});

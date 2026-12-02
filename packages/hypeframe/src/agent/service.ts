@@ -343,7 +343,8 @@ export function createAgentService(o: AgentServiceOptions) {
     'agen.opsi': async (c: Command) => {
       const macam = text(c, 'macam');
       if (!['model', 'mode', 'opsi'].includes(macam)) throw new Error('Pilihan tidak dikenal.');
-      const r = await sessions.setOption(text(c, 'sessionId'), { jenis: macam, id: text(c, 'id'), nilai: text(c, 'nilai') });
+      // `nama`: the choice's name as the web shows it, to find it again when the web kept an older chat's id
+      const r = await sessions.setOption(text(c, 'sessionId'), { jenis: macam, id: text(c, 'id'), nilai: text(c, 'nilai'), nama: text(c, 'nama') });
       emit({ type: 'option', agent: nameOf(sessions.agentOf(text(c, 'sessionId'))), what: macam === 'opsi' ? text(c, 'id') : macam, value: text(c, 'nilai') });
       return r;
     },

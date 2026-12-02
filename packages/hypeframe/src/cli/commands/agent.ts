@@ -6,7 +6,8 @@ import { watchOpenRequests } from '../../agent/linux.js';
 import { openOnPhone } from '../../util/open.js';
 import { isAndroid } from '../../util/which.js';
 import { runningPid } from '../../config/lock.js';
-import { loginAgent, type LoginIo } from '../../agent/login.js';
+import { checkReady, loginAgent, logoutAgent, type LoginIo } from '../../agent/login.js';
+import { OPENCODE, fetchApiModels, opencodeApi, removeOpencodeApi, saveOpencodeApi } from '../../agent/opencode.js';
 import { fetchRegistry, isSupported, SUPPORTED_AGENTS } from '../../agent/registry.js';
 import { readInstalled, removeAgent } from '../../agent/store.js';
 import { t } from '../../ui/locale.js';
@@ -35,7 +36,41 @@ const stateText = (s: State) => (s === 'ready' ? color.ok(t('agent.ready')) : s 
 export function agentHint(id: string, s: State): string {
   const mark = s === 'ready' ? '✔' : s === 'login' ? '▲' : '○';
   const state = t(s === 'ready' ? 'agent.ready' : s === 'login' ? 'agent.needLogin' : 'agent.notInstalled');
-  return `${mark} ${state}${ACCOUNT[id] ? ` · ${t(ACCOUNT[id])}` : ''}`;
+  // OpenCode with the user's own API shows which address it uses
+  const api = id === OPENCODE && s !== 'none' ? opencodeApi() : null;
+  const account = api ? t('agent.ownApiTag', { host: hostOf(api.url) }) : ACCOUNT[id] ? t(ACCOUNT[id]) : '';
+  return `${mark} ${state}${account ? ` · ${account}` : ''}`;
+}
+const hostOf = (u: string) => {
+  try {
+    return new URL(u).host;
+  } catch {
+    return u;
+  }
+};
+
+/** OpenCode with any OpenAI-compatible address and key: address, key, model (from the address's list when it gives one). */
+async function ownApi(): Promise<void> {
+  const now = opencodeApi();
+  const url = await p.text({ message: t('agent.apiUrl'), placeholder: 'https://api.contoh.com/v1', initialValue: now?.url ?? '', validate: (v) => (/^https?:\/\/\S+$/i.test(String(v ?? '').trim()) ? undefined : t('agent.apiUrlBad')) });
+  if (p.isCancel(url)) return;
+  const key = await p.password({ message: t('agent.apiKey') });
+  if (p.isCancel(key)) return;
+  const s = p.spinner();
+  s.start(t('agent.apiModelsLoading'));
+  const list = await fetchApiModels(String(url), String(key ?? ''));
+  s.stop(list.length ? t('agent.apiModelsFound', { n: list.length }) : t('agent.apiModelsNone'));
+  const model = list.length
+    ? await p.select<string>({ message: t('agent.apiModel'), options: list.slice(0, 300).map((m) => ({ value: m, label: m })), initialValue: now && list.includes(now.model) ? now.model : list[0], maxItems: 12 })
+    : await p.text({ message: t('agent.apiModelType'), placeholder: 'gpt-4o-mini', initialValue: now?.model ?? '', validate: (v) => (String(v ?? '').trim() ? undefined : '—') });
+  if (p.isCancel(model)) return;
+  const main = String(model).trim();
+  // the main model first; the rest of the list stays pickable from the web (a few dozen at most)
+  saveOpencodeApi({ url: String(url), key: String(key ?? ''), models: [main, ...list.filter((m) => m !== main).slice(0, 40)] });
+  log.ok(t('agent.apiSaved', { host: hostOf(String(url).trim()), model: main }));
+  // no sign-in needed with an own API: ready when it can open a chat
+  if (await checkReady(OPENCODE)) log.detail(t(runningPid() ? 'agent.nextRunning' : 'agent.nextStart', { name: agentName(OPENCODE) }));
+  else log.warn(t('agent.apiNotReady'));
 }
 
 const io: LoginIo = {
@@ -117,21 +152,36 @@ export async function loginOne(id: string): Promise<boolean> {
   return ok;
 }
 
+/** Sign out (the agent's own logout and saved keys) and say what happened in plain words. */
+export async function logoutOne(id: string): Promise<boolean> {
+  const name = agentName(id);
+  log.info(t('agent.loggingOut', { name }));
+  const r = await logoutAgent(id);
+  if (r === 'unsupported') return log.warn(t('agent.logoutUnsupported', { name })), false;
+  log.ok(t(r === 'signed-out' ? 'agent.loggedOut' : 'agent.keyRemoved', { name }));
+  if (runningPid()) log.detail(t('agent.logoutRestart', { name }));
+  return true;
+}
+
 export async function agentCommand(args: Args) {
   const [sub, raw] = args.rest;
   const id = raw ? resolveAgentId(raw) : raw;
   if (!sub || sub === 'list') return listAgents();
-  if (!id) return log.error('hypeframe agent add|login|remove <id>');
+  if (!id) return log.error('hypeframe agent add|login|logout|remove <id>');
   if (sub === 'add') return void (await addAgent(id, args.flags.download === true));
   if (sub === 'login') {
     if (agentState(id) === 'none') return log.error(t('agent.notInstalledYet', { name: agentName(id) }));
     return void (await loginOne(id));
   }
+  if (sub === 'logout') {
+    if (agentState(id) === 'none') return log.error(t('agent.notInstalledYet', { name: agentName(id) }));
+    return void (await logoutOne(id));
+  }
   if (sub === 'remove') {
     removeAgent(id);
     return log.ok(t('agent.removed', { name: agentName(id) }));
   }
-  log.error('hypeframe agent list|add|login|remove codex|antigravity|opencode');
+  log.error('hypeframe agent list|add|login|logout|remove codex|antigravity|opencode');
 }
 
 /** ✦ AI assistant submenu: each agent with its state and the account it uses; plain actions; removing asks first. */
@@ -148,7 +198,11 @@ export async function agentMenu() {
       options: [
         ...(state === 'none' ? [{ value: 'add', label: t('agent.add') }] : []),
         ...(state === 'login' ? [{ value: 'login', label: t('agent.loginNow') }] : []),
-        ...(state === 'ready' ? [{ value: 'login', label: t('agent.login') }] : []),
+        ...(state === 'ready' ? [{ value: 'switch', label: t('agent.login') }, { value: 'logout', label: t('agent.logout') }] : []),
+        // OpenCode: any OpenAI-compatible address with its key (instead of, or next to, OpenCode's own providers)
+        ...(choice === OPENCODE && state !== 'none'
+          ? [{ value: 'api', label: opencodeApi() ? t('agent.ownApiChange', { host: hostOf(opencodeApi()!.url) }) : t('agent.ownApi') }, ...(opencodeApi() ? [{ value: 'api-off', label: t('agent.ownApiOff') }] : [])]
+          : []),
         ...(state !== 'none' ? [{ value: 'remove', label: t('agent.remove') }] : []),
         { value: '', label: color.muted(t('agent.back')) },
       ],
@@ -157,6 +211,14 @@ export async function agentMenu() {
     try {
       if (action === 'add') await addAgent(choice);
       if (action === 'login') await loginOne(choice);
+      // ganti akun: keluar dulu (kalau agennya bisa), lalu masuk; masuk dengan akun lain juga menggantikan akun lama
+      if (action === 'switch') (await logoutAgent(choice).catch(() => 'unsupported'), await loginOne(choice));
+      if (action === 'api') await ownApi();
+      if (action === 'api-off') (removeOpencodeApi(), log.ok(t('agent.ownApiOffDone')));
+      if (action === 'logout') {
+        const sure = await p.confirm({ message: t('agent.logoutAsk', { name: agentName(choice) }), initialValue: false });
+        if (sure === true) await logoutOne(choice);
+      }
       if (action === 'remove') {
         const sure = await p.confirm({ message: t('agent.removeAsk', { name: agentName(choice) }), initialValue: false });
         if (sure === true) (removeAgent(choice), log.ok(t('agent.removed', { name: agentName(choice) })));
