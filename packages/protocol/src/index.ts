@@ -38,6 +38,10 @@ export interface Capabilities {
   chrome: string | null;
   /** Chrome can encode VP9 with alpha (transparent clips). */
   transparan: boolean;
+  /** engine 0.9.2: why render cannot start yet (absent while it is still being prepared) */
+  renderGalat?: string;
+  /** engine 0.9.2: the command that helps ('hypeframe chromium' | 'hypeframe doctor'), shown on the web to copy */
+  renderSaran?: string;
   agen?: AgentReady[];
 }
 

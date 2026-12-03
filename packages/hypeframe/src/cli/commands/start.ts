@@ -13,7 +13,7 @@ import { VERSION } from '../../config/version.js';
 import { Connection } from '../../engine/connection.js';
 import { createHandler } from '../../engine/handler.js';
 import { pair } from '../../engine/pairing.js';
-import { checkChrome, prepareChrome } from '../../render/chrome.js';
+import { checkChrome, prepareChrome, renderHelp } from '../../render/chrome.js';
 import { prepareFfmpeg } from '../../render/ffmpeg.js';
 import { createJobRunner, type JobRunner } from '../../render/job.js';
 import { createPage } from '../../render/page.js';
@@ -26,7 +26,7 @@ import { color } from '../../ui/theme.js';
 import { bytes, seconds, table } from '../../util/format.js';
 import { openOnPhone, openUrl, PAIRING_LINK } from '../../util/open.js';
 import { isAndroid } from '../../util/which.js';
-import { watchOpenRequests } from '../../agent/linux.js';
+import { linuxChromiumReady, watchOpenRequests } from '../../agent/linux.js';
 import type { Args } from '../args.js';
 
 /** A message in one line, at most 80 characters, for the terminal. */
@@ -270,13 +270,33 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
       runner = createJobRunner({ chrome, ffmpeg, page, gpu: s.gpu, transparent: info.transparent, note: (m) => log.detail(m) });
       runner.setPort(service.port);
       Object.assign(capabilities, { render: true, chrome: info.version, transparan: info.transparent });
+      delete capabilities.renderGalat;
+      delete capabilities.renderSaran;
       engineConn.setInfo({ kemampuan: capabilities });
       engineConn.news('status', { kemampuan: capabilities });
       log.ok(t('render.ready', { chrome: info.version, extra: info.transparent ? '' : t('render.noAlpha') }));
     } catch (e) {
-      renderNote = (e as Error).message.slice(0, 120);
-      log.warn(t('render.notYet', { reason: (e as Error).message }));
-      setTimeout(prepareRender, 10 * 60_000).unref();
+      const message = (e as Error).message;
+      renderNote = message.slice(0, 120);
+      log.warn(t('render.notYet', { reason: message }));
+      // the web shows why and the command that helps, instead of "being prepared" forever
+      const help = renderHelp(message, { android: isAndroid(), miniReady: linuxChromiumReady() });
+      Object.assign(capabilities, help);
+      engineConn.setInfo({ kemampuan: capabilities });
+      engineConn.news('status', { kemampuan: capabilities });
+      if (help.renderSaran === 'hypeframe chromium') {
+        log.info(t('render.tryChromiumMini'));
+        // `hypeframe chromium` run in another Termux session: try again as soon as that Chromium is there
+        const watch = setInterval(() => {
+          if (!linuxChromiumReady()) return;
+          clearInterval(watch);
+          clearTimeout(later);
+          void prepareRender();
+        }, 15_000);
+        watch.unref();
+        const later = setTimeout(() => (clearInterval(watch), void prepareRender()), 10 * 60_000);
+        later.unref();
+      } else setTimeout(prepareRender, 10 * 60_000).unref();
     }
   }
   void prepareRender();

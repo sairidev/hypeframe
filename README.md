@@ -97,7 +97,7 @@ npm i -g hypeframe     # keep it installed
 | | |
 |---|---|
 | System | Windows 10/11 (x64; ARM64 through emulation), macOS (Apple Silicon or Intel), Linux x64 or arm64 (glibc or musl/Alpine) |
-| Android | Through Termux: the installer adds Node.js, ffmpeg and Chromium with `pkg`. Whether renders work depends on that Chromium build (`hypeframe doctor` tells); agents that ship only glibc programs cannot run there. |
+| Android | Through Termux: the installer adds Node.js, ffmpeg and Chromium with `pkg`. Whether renders work depends on that Chromium build (`hypeframe doctor` tells; when it cannot render, HypeFrame Web shows why on the device's card, with the command that helps). Agents that ship only glibc programs cannot run there. |
 | iPhone / iPad | Cannot run the engine. Use HypeFrame Web with "In this browser" rendering. |
 | Chrome | Uses the installed Chrome or Edge. Without one, Chrome for Testing is downloaded once (about 150 MB). |
 | ffmpeg | Comes with the npm package. The standalone program downloads the same build once (about 28 MB) and checks its sha256. |

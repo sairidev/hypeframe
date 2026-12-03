@@ -28,7 +28,11 @@ export interface CaraChrome {
 export const ANDROID_FALLBACKS: readonly CaraChrome[] = [
   { args: [], pipe: false },
   { args: [], pipe: true },
+  // Termux's Chromium often dies starting its GPU process (no GPU driver it can reach): without the GPU process,
+  // canvas and the video encoder run in software, which is what renders on a phone use anyway
+  { args: ['--disable-gpu'], pipe: true },
   { args: ['--enable-features=NetworkServiceInProcess2'], pipe: true },
+  { args: ['--disable-gpu', '--single-process', '--no-zygote'], pipe: true },
   { args: ['--single-process', '--no-zygote'], pipe: true },
   { args: ['--enable-features=NetworkServiceInProcess2'], pipe: false },
   { args: ['--single-process', '--no-zygote'], pipe: false },
@@ -65,22 +69,36 @@ export function chromePipe(android = isAndroid()): boolean {
 
 /**
  * Run `attempt` with a way to start Chrome: elsewhere once, as it is; on Android the remembered way first, then the
- * others, remembering the first that works. All failing: the first error (the one with the usual way).
+ * others, remembering the first that works. All failing: one error naming each different reason, the usual way's
+ * first ("socket hang up" alone said nothing about why the pipe ways failed too).
  */
 export async function probeChrome<T>(attempt: (cara: CaraChrome) => Promise<T>, android = isAndroid()): Promise<T> {
   if (!android) return attempt({ args: [], pipe: false });
   const saved = savedCara();
-  let first: unknown;
+  const errors: unknown[] = [];
   for (const cara of [saved, ...ANDROID_FALLBACKS.filter((f) => !sameCara(f, saved))]) {
     try {
       const r = await attempt({ args: [...cara.args], pipe: cara.pipe });
       if (!sameCara(cara, saved)) saveCara(cara);
       return r;
     } catch (e) {
-      first ??= e;
+      errors.push(e);
     }
   }
-  throw first;
+  const reasons = [...new Set(errors.map((e) => (e instanceof Error ? e.message : String(e))))];
+  if (reasons.length === 1) throw errors[0];
+  throw new Error(reasons.slice(0, 4).join(' / '));
+}
+
+/**
+ * What the web shows when render cannot start on this engine: the reason (short) and the one command that helps.
+ * Android without the Linux mini Chromium: set it up (`hypeframe chromium`); otherwise `hypeframe doctor` checks why.
+ */
+export function renderHelp(message: string, { android, miniReady }: { android: boolean; miniReady: boolean }): { renderGalat: string; renderSaran: string } {
+  return {
+    renderGalat: message.replace(/\s+/g, ' ').trim().slice(0, 240),
+    renderSaran: android && !miniReady ? 'hypeframe chromium' : 'hypeframe doctor',
+  };
 }
 
 /** The last error lines Chrome itself logged (e.g. "Network service crashed"), without the [pid:tid:time:ERROR:file] prefix. */

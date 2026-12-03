@@ -3,6 +3,21 @@
 All notable changes to the `hypeframe` npm package. Versions follow [semver](https://semver.org); before 1.0 a minor
 version may change commands.
 
+## 0.9.2 — 2026-12-03
+
+### Fixed
+
+- Android: render still did not start on some phones ("socket hang up"). Chromium is now also tried without its GPU
+  process (`--disable-gpu`, with and without one process), the way Termux's Chromium most often needs.
+- When every way to start Chromium fails, the error names each different reason instead of only the first
+  ("socket hang up" said nothing about why the pipe ways failed too).
+
+### Added
+
+- HypeFrame Web shows why render cannot start on a device and the one command that helps (`hypeframe chromium` on
+  Android without the Linux mini Chromium, otherwise `hypeframe doctor`), instead of "being prepared" forever.
+  After `hypeframe chromium` finishes in another Termux session, the engine tries rendering again by itself.
+
 ## 0.9.1 — 2026-12-03
 
 ### Fixed

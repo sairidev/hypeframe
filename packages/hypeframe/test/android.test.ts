@@ -98,6 +98,36 @@ test('Android: when no flags help, the error is the first failure; elsewhere Chr
   assert.equal(n, 1);
 });
 
+test('Android: ways without the GPU are tried too (Termux Chromium often dies starting its GPU process)', async () => {
+  const { ANDROID_FALLBACKS } = await import('../src/render/chrome.js');
+  const tanpaGpu = ANDROID_FALLBACKS.filter((c) => c.args.includes('--disable-gpu'));
+  assert.ok(tanpaGpu.some((c) => c.pipe && c.args.length === 1), 'pipe + --disable-gpu');
+  assert.ok(tanpaGpu.some((c) => c.pipe && c.args.includes('--single-process') && c.args.includes('--no-zygote')), 'pipe + --disable-gpu + one process');
+});
+
+test('Android: when every way fails, the error names each different reason (not only the first "socket hang up")', async () => {
+  const { probeChrome } = await import('../src/render/chrome.js');
+  await assert.rejects(
+    probeChrome(async (cara) => {
+      throw new Error(cara.pipe ? 'Protocol error: Target closed' : 'socket hang up');
+    }, true),
+    // (the way remembered by an earlier test is tried first, so the order of the two reasons is not fixed here)
+    (e: Error) => e.message.includes('Target closed') && e.message.split('socket hang up').length === 2 && e.message.split('Target closed').length === 2,
+  );
+});
+
+test('a render that cannot start tells the web why, and the command that fixes it', async () => {
+  const { renderHelp } = await import('../src/render/chrome.js');
+  const panjang = `socket hang up / Protocol error: Target closed ${'x'.repeat(400)}`;
+  // Android without the Linux mini Chromium: the way out is hypeframe chromium
+  const a = renderHelp(panjang, { android: true, miniReady: false });
+  assert.equal(a.renderSaran, 'hypeframe chromium');
+  assert.ok(a.renderGalat.startsWith('socket hang up') && a.renderGalat.length <= 240);
+  // Android with it already: check the phone with hypeframe doctor; elsewhere too
+  assert.equal(renderHelp('x', { android: true, miniReady: true }).renderSaran, 'hypeframe doctor');
+  assert.equal(renderHelp('x', { android: false, miniReady: false }).renderSaran, 'hypeframe doctor');
+});
+
 test("a Chrome failure carries what Chrome itself logged (its error line, without the log prefix)", async () => {
   const { chromeLogHint } = await import('../src/render/chrome.js');
   const log = '[1:2:1202/164512.123:INFO:x.cc(1)] hello\n[1:2:1202/164512.124:ERROR:network_service_instance_impl.cc(612)] Network service crashed, restarting service.\n';
