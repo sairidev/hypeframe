@@ -3,6 +3,14 @@
 All notable changes to the `hypeframe` npm package. Versions follow [semver](https://semver.org); before 1.0 a minor
 version may change commands.
 
+## 0.9.1 — 2026-12-03
+
+### Fixed
+
+- Android: the render speed test (Help > Render speed test, `hypeframe bench`) stopped at "socket hang up": it
+  started Chromium the plain way instead of the way found to work on this phone (pipe, safer flags). It now runs the
+  same Chrome check as the engine first; when no way works it says why and points to `hypeframe chromium`.
+
 ## 0.9.0 — 2026-12-02
 
 ### Added

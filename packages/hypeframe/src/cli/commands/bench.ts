@@ -6,7 +6,9 @@ import type { AddressInfo } from 'node:net';
 import puppeteer from 'puppeteer-core';
 import { cacheDir } from '../../config/paths.js';
 import { resolveSettings } from '../../config/settings.js';
-import { chromePipe, chromePlatformArgs, prepareChrome, softwareGpuArgs } from '../../render/chrome.js';
+import { linuxChromiumReady } from '../../agent/linux.js';
+import { checkChrome, chromePipe, chromePlatformArgs, prepareChrome, softwareGpuArgs } from '../../render/chrome.js';
+import { isAndroid } from '../../util/which.js';
 import { t } from '../../ui/locale.js';
 import { log } from '../../ui/log.js';
 import { color } from '../../ui/theme.js';
@@ -60,6 +62,18 @@ export async function bench(args: Args) {
   const s = resolveSettings(args.flags);
   console.log(`\n  ${color.bold(t('bench.title'))} ${color.muted(`(${s.gpu ? t('bench.gpu') : t('bench.cpu')})`)}\n`);
   const chrome = await prepareChrome(cacheDir(), (percent, what) => void (percent === 0 ? log.info(`${t('render.downloading')} ${color.muted(what)}`) : percent % 20 === 0 && log.detail(`${what} ${percent}%`)));
+  // Android: find the way this phone's Chromium starts (pipe instead of the DevTools socket, safer flags) before the
+  // test, the same check the engine runs at start; without it the test used the plain way and stopped at
+  // "socket hang up" (photo 2026-12-03)
+  if (isAndroid()) {
+    try {
+      await checkChrome(chrome, { gpu: s.gpu });
+    } catch (e) {
+      log.error(String((e as Error).message).split('\n')[0].slice(0, 280));
+      if (!linuxChromiumReady()) log.detail(t('doctor.tryChromiumMini'));
+      return;
+    }
+  }
   const srv = http.createServer((_q, r) => (r.writeHead(200, { 'content-type': 'text/html' }), r.end('<!doctype html><title>bench</title>')));
   await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok));
   const b = await puppeteer.launch({

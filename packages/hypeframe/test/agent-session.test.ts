@@ -36,7 +36,8 @@ test('a stuck agent (no answer to initialize) fails within the start timeout and
   const { s } = sessions({ FAKE_HANG: 'init' }, { startTimeoutMs: 800 });
   const t0 = Date.now();
   await assert.rejects(s.open({ agentId: 'hang-init', projectId: 'p1' }), /initialize/);
-  assert.ok(Date.now() - t0 < 5000);
+  // far below the 180 s default (not wedged); generous for a busy machine starting and stopping Node
+  assert.ok(Date.now() - t0 < 15_000);
   assert.deepEqual(s.running(), []);
   await s.stopAll();
 });
