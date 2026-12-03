@@ -78,7 +78,9 @@ test('an agent that lists the HypeFrame tools while the chat is being created (O
 test('install + login (agent method) marks the agent ready', async () => {
   await installAgent('agen-uji' as never);
   assert.equal(await loginAgent('agen-uji', { ask: async () => null, say: () => undefined }), true);
-  assert.deepEqual(svc.capabilities().find((x) => x.id === 'agen-uji'), { id: 'agen-uji', nama: 'Agen Uji', siap: true });
+  // terminal: true only where this engine has a pseudo terminal (Bun, or Linux with `script`; see terminal.test.ts)
+  const { ptySupported } = await import('../src/agent/terminal.js');
+  assert.deepEqual(svc.capabilities().find((x) => x.id === 'agen-uji'), { id: 'agen-uji', nama: 'Agen Uji', siap: true, ...(ptySupported() ? { terminal: true } : {}) });
 });
 
 test("login uses the agent's own account sign-in (Google, ChatGPT) before an API key it also offers", async () => {
