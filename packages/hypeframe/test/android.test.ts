@@ -43,21 +43,37 @@ test('on Android Chromium starts without its sandbox (there is none in Termux); 
 });
 
 test('Android: Chrome that cannot open a page with the usual flags is tried with safer ones; the set that works is remembered for renders', async () => {
-  const { probeChrome, ANDROID_FALLBACKS } = await import('../src/render/chrome.js');
-  const works = ANDROID_FALLBACKS[2];
-  const tried: string[][] = [];
-  const r = await probeChrome(async (extra) => {
-    tried.push(extra);
-    if (extra.join() !== works.join()) throw new Error('net::ERR_ABORTED at http://127.0.0.1:39167/');
+  const { probeChrome, ANDROID_FALLBACKS, chromePipe } = await import('../src/render/chrome.js');
+  const works = ANDROID_FALLBACKS[3];
+  const tried: { args: string[]; pipe: boolean }[] = [];
+  const r = await probeChrome(async (cara) => {
+    tried.push(cara);
+    if (JSON.stringify(cara) !== JSON.stringify(works)) throw new Error('net::ERR_ABORTED at http://127.0.0.1:39167/');
     return 'ok';
   }, true);
   assert.equal(r, 'ok');
-  assert.deepEqual(tried, ANDROID_FALLBACKS.slice(0, 3));
-  // remembered: renders start Chrome with it, and the next check tries it first
-  assert.deepEqual(chromePlatformArgs(true).slice(-works.length), works);
+  assert.deepEqual(tried, ANDROID_FALLBACKS.slice(0, 4));
+  // remembered: renders start Chrome with it (flags and the pipe), and the next check tries it first
+  assert.deepEqual(chromePlatformArgs(true).slice(-works.args.length), works.args);
+  assert.equal(chromePipe(true), works.pipe);
   tried.length = 0;
-  await probeChrome(async (extra) => (tried.push(extra), 'ok'), true);
+  await probeChrome(async (cara) => (tried.push(cara), 'ok'), true);
   assert.deepEqual(tried, [works]);
+});
+
+test('Android: "socket hang up" (Chromium gone before the DevTools socket answers) leads to the pipe, without a socket', async () => {
+  const { probeChrome, ANDROID_FALLBACKS } = await import('../src/render/chrome.js');
+  // the first ways after the usual one talk to Chrome over a pipe
+  assert.equal(ANDROID_FALLBACKS[0].pipe, false);
+  assert.equal(ANDROID_FALLBACKS[1].pipe, true);
+  assert.deepEqual(ANDROID_FALLBACKS[1].args, []);
+  const tried: boolean[] = [];
+  await probeChrome(async (cara) => {
+    tried.push(cara.pipe);
+    if (!cara.pipe) throw new Error('socket hang up');
+    return 'ok';
+  }, true);
+  assert.ok(tried.includes(true));
 });
 
 test('Android: when no flags help, the error is the first failure; elsewhere Chrome is tried once, as it is', async () => {

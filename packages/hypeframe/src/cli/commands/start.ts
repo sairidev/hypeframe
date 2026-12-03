@@ -62,6 +62,8 @@ export function logAgentEvent(e: AgentEvent) {
       return log.detail(t('agentLog.option', { agent: e.agent, what: e.what, value: e.value }));
     case 'stopped':
       return log.warn(t('agentLog.stopped', { agent: a, code: String(e.code) }));
+    case 'account':
+      return log.info(t('agentLog.account', { agent: a }));
   }
 }
 
@@ -190,14 +192,16 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
   });
   const engineConn = new Connection({ gateway: s.gateway, token: account.token, info: { versi: VERSION, os: osName(), nama: s.name, kemampuan: capabilities, portLokal: service.port }, handler });
   conn = engineConn;
-  // agents installed or logged in from another terminal show up on the web within half a minute
+  // agents installed, signed in or out from another terminal (or from the web) show up on the web within seconds; a
+  // running agent whose account changed is restarted, so the next chat uses the new account
   setInterval(() => {
+    agents.checkAccounts();
     const now = agents.capabilities();
     if (JSON.stringify(now) === JSON.stringify(capabilities.agen)) return;
     capabilities.agen = now;
     conn?.setInfo({ kemampuan: capabilities });
     conn?.news('status', { kemampuan: capabilities });
-  }, 30_000).unref();
+  }, 5_000).unref();
   let connectedBefore = false;
   let renderNote = '';
   engineConn.on('connected', () => {

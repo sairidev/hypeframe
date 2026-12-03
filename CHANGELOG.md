@@ -3,6 +3,26 @@
 All notable changes to the `hypeframe` npm package. Versions follow [semver](https://semver.org); before 1.0 a minor
 version may change commands.
 
+## 0.9.0 — 2026-12-02
+
+### Added
+
+- Agent accounts from HypeFrame Web (Settings > My devices): sign in, switch account, sign out, and OpenCode's own
+  API, without a terminal. A sign-in runs the agent's own way of signing in on this device and hands its page to the
+  web; Antigravity's code from that page is typed in for the user (pasted in the web, or read from the clipboard
+  when the user comes back to the tab). The terminal login runs in a terminal of its own (util-linux `script`, 400
+  columns, so the link stays whole). A login started from the web never opens this phone's browser.
+- An agent whose account changed (signed in or out from another terminal or from the web, a new key, OpenCode's own
+  API) is restarted within seconds; the web picks the chat up again with the new account by itself.
+
+### Fixed
+
+- HypeFrame tools missing in agents that connect to them while the chat is being created (OpenCode, likely Codex
+  too): the tab's tool route was registered after `session/new`, so their first `tools/list` came back empty and they
+  kept that. The route is now there before the agent hears of the chat.
+- Android: Chromium that closes before its DevTools socket answers ("socket hang up") is tried over a pipe instead
+  (no socket); the way that works is remembered for renders and the render speed test too.
+
 ## 0.8.2 — 2026-12-02
 
 ### Added

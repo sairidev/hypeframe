@@ -22,6 +22,8 @@
 //               and wait until the file FAKE_OPENED exists (the browser "finished"); exit 0, or 1 after 5 s
 //   FAKE_ERRLINK  authenticate prints this link on stderr, then waits for FAKE_OPENED (up to 5 s) before answering
 //   FAKE_LOGOUT  "1": advertises auth.logout (ACP v1) and answers `logout` by writing the file FAKE_LOGOUT_FILE
+//   FAKE_MCP_AT_NEW  file: like OpenCode, connects to the MCP server during session/new (initialize + tools/list)
+//                    and writes the tool names it got there, before answering
 // The prompt result carries _hasil so tests can see what the client answered, and _pid (which process answered).
 // initialize answers _cwd (the working folder the process was started in).
 import { spawn } from 'node:child_process';
@@ -36,6 +38,14 @@ const waitOpened = async () => {
 if (process.argv.includes('--masuk')) {
   fs.appendFileSync(process.env.FAKE_OPEN_FILE, `${process.env.FAKE_LINK}\n`);
   process.exit((await waitOpened()) ? 0 : 1);
+}
+// --masuk-kode: like Antigravity's terminal login: a Google link, then "paste the authorization code" and one line in
+if (process.argv.includes('--masuk-kode')) {
+  process.stdout.write(`Open this link in a browser to log in with Google:\n\n  https://accounts.google.com/o/oauth2/auth?client_id=uji&state=abc\n\nThen paste the authorization code, or the full URL of the page you land on, and press Enter: `);
+  const baris = await new Promise((ok) => readline.createInterface({ input: process.stdin }).once('line', ok));
+  if (String(baris).trim() === 'KODE-BENAR') (process.stdout.write('\nLogged in as uji@contoh.id.\n'), process.exit(0));
+  process.stdout.write('\nError: invalid authorization code\n');
+  process.exit(1);
 }
 
 let nextId = 1000;
@@ -63,6 +73,23 @@ function callMcp(server, name, args) {
     w({ method: 'notifications/initialized' });
     w({ id: 2, method: 'tools/list', params: {} });
     w({ id: 3, method: 'tools/call', params: { name, arguments: args } });
+  });
+}
+
+/** initialize + tools/list on an MCP server (what an agent does when it connects at session/new). */
+function listMcp(server) {
+  return new Promise((ok) => {
+    const env = { ...process.env };
+    for (const e of server.env || []) env[e.name] = e.value;
+    const p = spawn(server.command, server.args || [], { env, stdio: ['pipe', 'pipe', 'inherit'] });
+    readline.createInterface({ input: p.stdout }).on('line', (l) => {
+      const r = JSON.parse(l);
+      if (r.id === 2) (p.kill(), ok(r));
+    });
+    const w = (x) => p.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...x })}\n`);
+    w({ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'fake', version: '1' } } });
+    w({ method: 'notifications/initialized' });
+    w({ id: 2, method: 'tools/list', params: {} });
   });
 }
 
@@ -98,6 +125,10 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
   if (m.method === 'session/set_config_option') return send({ id: m.id, result: { configOptions: config(m.params.configId === 'thought_level' ? m.params.value : 'low') } });
   if (m.method === 'session/new') {
     if (process.env.FAKE_HANG === 'new') return;
+    if (process.env.FAKE_MCP_AT_NEW && m.params.mcpServers?.[0]) {
+      const r = await listMcp(m.params.mcpServers[0]);
+      fs.writeFileSync(process.env.FAKE_MCP_AT_NEW, JSON.stringify((r?.result?.tools ?? []).map((t) => t.name)));
+    }
     const id = process.env.FAKE_SID || `s${process.pid}-${sessions.size + 1}`; // unique across agent processes, like the UUIDs real agents use
     sessions.set(id, m.params);
     if (process.env.FAKE_DUMP) (await import('node:fs')).writeFileSync(process.env.FAKE_DUMP, JSON.stringify(m.params.mcpServers ?? []));

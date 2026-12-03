@@ -11,7 +11,7 @@ import type { IncomingMessage } from 'node:http';
 import path from 'node:path';
 import puppeteer, { type Browser } from 'puppeteer-core';
 import { EngineError, JOB_ID } from '../../../protocol/src/index.js';
-import { chromePlatformArgs, softwareGpuArgs } from './chrome.js';
+import { chromePipe, chromePlatformArgs, softwareGpuArgs } from './chrome.js';
 import type { RenderPage, Route } from './page.js';
 import type { Renderer, RenderTask } from './service.js';
 
@@ -93,6 +93,8 @@ export function createJobRunner(o: { chrome: string; ffmpeg: string; page: Rende
       browser = await puppeteer.launch({
         executablePath: chrome,
         headless: true,
+        // Android: the way that worked in the Chrome check (pipe = no DevTools socket, see chrome.ts)
+        pipe: chromePipe(),
         userDataDir: profile,
         args: [
           '--no-first-run', '--mute-audio', '--disable-extensions', '--disable-background-networking', '--disable-sync',

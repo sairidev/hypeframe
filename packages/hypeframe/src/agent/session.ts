@@ -194,7 +194,12 @@ export class AgentSessions {
    * ('hidup': no session/load, so nothing is replayed); otherwise it is loaded when the agent can ('load'), or a new
    * session is made ('baru').
    */
-  async open({ agentId, projectId, resumeId }: { agentId: string; projectId: string; resumeId?: string }): Promise<{ sessionId: string; init: InitResult; raw: any; dimuat: 'hidup' | 'load' | 'baru'; routeId: string; opsi: ReturnType<typeof safeOptions> }> {
+  /**
+   * `onRoute`: called with the new chat's tool route before the agent hears of the chat: agents that connect to the
+   * HypeFrame tools while the chat is being created (OpenCode lists them during session/new and keeps that list) must
+   * find the route already there.
+   */
+  async open({ agentId, projectId, resumeId, onRoute }: { agentId: string; projectId: string; resumeId?: string; onRoute?: (routeId: string) => void }): Promise<{ sessionId: string; init: InitResult; raw: any; dimuat: 'hidup' | 'load' | 'baru'; routeId: string; opsi: ReturnType<typeof safeOptions> }> {
     const { proc, init } = await this.process(agentId);
     // a resume id of another agent is not this agent's chat: start a new one
     const [resumeAgent, resumeOwn] = resumeId ? splitId(resumeId) : ['', ''];
@@ -205,6 +210,7 @@ export class AgentSessions {
     const cwd = projectDir(projectId);
     fs.writeFileSync(path.join(cwd, 'AGENTS.md'), AGENTS_MD);
     const routeId = crypto.randomBytes(9).toString('base64url');
+    onRoute?.(routeId);
     const params = { cwd, mcpServers: this.o.mcpServers(cwd, projectId, routeId, this.o.agent(agentId)) };
     const limit = this.o.sessionTimeoutMs ?? 90_000;
     let raw: any;
@@ -322,6 +328,14 @@ export class AgentSessions {
 
   async stopAll(): Promise<void> {
     await Promise.all([...this.procs.values()].map(({ proc }) => proc.stop()));
+  }
+
+  /** Stop one agent's process (its account changed): the next chat starts it again, with the new account. */
+  async stopAgent(agentId: string): Promise<boolean> {
+    const e = this.procs.get(agentId);
+    if (!e) return false;
+    await e.proc.stop();
+    return true;
   }
 
   private queue(sessionId: string, update: unknown) {

@@ -18,7 +18,7 @@ const DUMP = path.join(DIR, 'mcp.json');
 process.env.FAKE_DUMP = DUMP;
 const REG = path.join(DIR, 'registry.json');
 const fake = { local: { cmd: process.execPath, args: [path.join(HERE, 'fixtures', 'fake-agent.mjs')] } };
-fs.writeFileSync(REG, JSON.stringify({ version: '1', agents: [{ id: 'agen-uji', name: 'Agen Uji', version: '0.0.1', distribution: fake }, { id: 'agen-pelan', name: 'Agen Pelan', version: '0.0.1', distribution: fake }, { id: 'agen-pilih', name: 'Agen Pilih', version: '0.0.1', distribution: fake }, { id: 'agen-masuk', name: 'Agen Masuk', version: '0.0.1', distribution: fake }, { id: 'agen-kunci', name: 'Agen Kunci', version: '0.0.1', distribution: fake }, { id: 'agen-terminal', name: 'Agen Terminal', version: '0.0.1', distribution: fake }, { id: 'agen-tautan', name: 'Agen Tautan', version: '0.0.1', distribution: fake }, { id: 'agen-keluar', name: 'Agen Keluar', version: '0.0.1', distribution: fake }] }));
+fs.writeFileSync(REG, JSON.stringify({ version: '1', agents: [{ id: 'agen-uji', name: 'Agen Uji', version: '0.0.1', distribution: fake }, { id: 'agen-pelan', name: 'Agen Pelan', version: '0.0.1', distribution: fake }, { id: 'agen-pilih', name: 'Agen Pilih', version: '0.0.1', distribution: fake }, { id: 'agen-masuk', name: 'Agen Masuk', version: '0.0.1', distribution: fake }, { id: 'agen-kunci', name: 'Agen Kunci', version: '0.0.1', distribution: fake }, { id: 'agen-terminal', name: 'Agen Terminal', version: '0.0.1', distribution: fake }, { id: 'agen-tautan', name: 'Agen Tautan', version: '0.0.1', distribution: fake }, { id: 'agen-keluar', name: 'Agen Keluar', version: '0.0.1', distribution: fake }, { id: 'agen-kode', name: 'Agen Kode', version: '0.0.1', distribution: fake }, { id: 'agen-mcp', name: 'Agen Mcp', version: '0.0.1', distribution: fake }] }));
 process.env.HYPEFRAME_ACP_REGISTRY = new URL(`file:///${REG.replace(/\\/g, '/')}`).href;
 
 const { installAgent, saveAgentEnv } = await import('../src/agent/install.js');
@@ -50,18 +50,35 @@ const srv = http.createServer(async (q, r) => {
 });
 await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok));
 port = (srv.address() as AddressInfo).port;
-const until = async <T>(fn: () => T | undefined, ms = 15_000): Promise<T> => {
+const until = async <T>(fn: () => T | undefined | Promise<T | undefined>, ms = 15_000): Promise<T> => {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise((ok) => setTimeout(ok, 50))) {
-    const v = fn();
+    const v = await fn();
     if (v) return v;
   }
   throw new Error('timeout');
 };
+const readInstalledReady = (id: string) => JSON.parse(fs.readFileSync(path.join(DIR, 'agen', id, 'agent.json'), 'utf8')).ready === true;
+
+test('every agent command the service handles is on the engine allow-list (else the connection drops it as "jenis")', async () => {
+  const { ALLOWED_KINDS } = await import('../../protocol/src/index.js');
+  for (const k of Object.keys(svc.work)) assert.ok((ALLOWED_KINDS as readonly string[]).includes(k), `${k} missing from ALLOWED_KINDS`);
+});
+
+test('an agent that lists the HypeFrame tools while the chat is being created (OpenCode) gets them, not an empty list', async () => {
+  await installAgent('agen-mcp' as never);
+  const dump = path.join(DIR, 'alat-saat-new.json');
+  saveAgentEnv('agen-mcp', { FAKE_AUTH: JSON.stringify([{ id: 'agent-login', name: 'Log in' }]), FAKE_MCP_AT_NEW: dump });
+  assert.equal(await loginAgent('agen-mcp', { ask: async () => null, say: () => undefined }), true);
+  const tools = [{ name: 'create_project', description: 'x', inputSchema: { type: 'object' } }];
+  await svc.work['agen.mulai'](cmd('agen.mulai', { agentId: 'agen-mcp', projectId: 'mcp_1', alat: tools, tab: 'T1' }));
+  // photo/report 2026-12-02: OpenCode had no HypeFrame tools: the tab's route was registered after session/new
+  assert.deepEqual(JSON.parse(fs.readFileSync(dump, 'utf8')), ['create_project', 'add_file_from_computer']);
+});
 
 test('install + login (agent method) marks the agent ready', async () => {
   await installAgent('agen-uji' as never);
   assert.equal(await loginAgent('agen-uji', { ask: async () => null, say: () => undefined }), true);
-  assert.deepEqual(svc.capabilities(), [{ id: 'agen-uji', nama: 'Agen Uji', siap: true }]);
+  assert.deepEqual(svc.capabilities().find((x) => x.id === 'agen-uji'), { id: 'agen-uji', nama: 'Agen Uji', siap: true });
 });
 
 test("login uses the agent's own account sign-in (Google, ChatGPT) before an API key it also offers", async () => {
@@ -115,6 +132,56 @@ test("signing an agent out uses the agent's own logout (ACP); saved keys go too;
   // an agent without logout and without saved keys: nothing to do here, the answer says so
   saveAgentEnv('agen-keluar', { FAKE_LOGOUT: '0' });
   assert.equal(await logoutAgent('agen-keluar'), 'unsupported');
+});
+
+test('signing in from HypeFrame Web (Antigravity-style): the Google link and the code prompt reach the web; the code is typed in for the user', async () => {
+  await installAgent('agen-kode' as never);
+  saveAgentEnv('agen-kode', { FAKE_AUTH: JSON.stringify([{ id: 'login', name: 'Sign in with Google', type: 'terminal', args: ['--masuk-kode'] }]) });
+  const akun = (aksi: string, extra: Record<string, unknown> = {}) => svc.work['agen.akun'](cmd('agen.akun', { agentId: 'agen-kode', aksi, ...extra })) as Promise<any>;
+  const tunggu = (tahap: string) =>
+    until(async () => {
+      const s = await akun('status');
+      return s.tahap === tahap ? s : undefined;
+    }, 20_000);
+  // a wrong code: the login fails and says so
+  await akun('masuk');
+  const k1 = await tunggu('kode');
+  assert.match(k1.tautan, /^https:\/\/accounts\.google\.com\//);
+  await akun('kode', { kode: 'salah' });
+  const g = await tunggu('gagal');
+  assert.match(g.pesan, /invalid authorization code/i);
+  // the right code: signed in, ready for chats
+  await akun('masuk');
+  await tunggu('kode');
+  await akun('kode', { kode: 'KODE-BENAR' });
+  await tunggu('selesai');
+  assert.equal(readInstalledReady('agen-kode'), true);
+});
+
+test('signing out from HypeFrame Web; a running agent is restarted when its account changed on the device', async () => {
+  const r = await svc.work['agen.akun'](cmd('agen.akun', { agentId: 'agen-kode', aksi: 'keluar' }));
+  assert.equal((r as any).hasil, 'unsupported', 'the fake agent offers no logout and has no saved key');
+  // a chat runs; the agent's account files change (another terminal logged in again): the agent restarts
+  const from = news.length;
+  await svc.work['agen.mulai'](cmd('agen.mulai', { agentId: 'agen-kode', projectId: 'akun_1', alat: [], tab: 'T1' }));
+  assert.deepEqual(svc.checkAccounts(), []);
+  await new Promise((ok) => setTimeout(ok, 30));
+  saveAgentEnv('agen-kode', { HF_UJI_AKUN: String(Date.now()) });
+  assert.deepEqual(svc.checkAccounts(), ['Agen Kode']);
+  // the web is told why (it starts the chat again by itself)
+  const n = await until(() => news.slice(from).find((x) => x.kind === 'agen' && x.body.agentId === 'agen-kode' && 'berhenti' in x.body));
+  assert.equal(n.body.akun, true);
+});
+
+test('OpenCode own API from HypeFrame Web: the model list is read on the device', async () => {
+  const srv2 = http.createServer((q, r) => (q.url === '/v1/models' ? r.writeHead(200, { 'content-type': 'application/json' }).end('{"data":[{"id":"m-satu"},{"id":"m-dua"}]}') : r.writeHead(404).end()));
+  await new Promise<void>((ok) => srv2.listen(0, '127.0.0.1', ok));
+  try {
+    const r = (await svc.work['agen.akun'](cmd('agen.akun', { agentId: 'opencode', aksi: 'api-model', url: `http://127.0.0.1:${(srv2.address() as AddressInfo).port}/v1`, kunci: '' }))) as any;
+    assert.deepEqual(r.model, ['m-dua', 'm-satu']);
+  } finally {
+    srv2.close();
+  }
 });
 
 test('an agent that only offers an API key: a key already in the shell is used only after the user agrees, or with a notice', async () => {

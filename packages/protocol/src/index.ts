@@ -10,8 +10,9 @@
 export const PROTOCOL_VERSION = 1;
 
 /** Command kinds the engine accepts. The gateway filters too; the engine never relies on that. agen.* = chat with
- *  an agent on this engine (engine 0.4.0+); agen.opsi (model/mode) and agen.riwayat (saved history) since 0.5.0. */
-export const ALLOWED_KINDS = ['status', 'kunci', 'agen.mulai', 'agen.kirim', 'agen.izin', 'agen.batal', 'agen.opsi', 'agen.riwayat', 'render.relai'] as const;
+ *  an agent on this engine (engine 0.4.0+); agen.opsi (model/mode) and agen.riwayat (saved history) since 0.5.0;
+ *  agen.akun (sign in/out, OpenCode's own API) since 0.9.0. */
+export const ALLOWED_KINDS = ['status', 'kunci', 'agen.mulai', 'agen.kirim', 'agen.izin', 'agen.batal', 'agen.opsi', 'agen.riwayat', 'agen.akun', 'render.relai'] as const;
 /** render.relai (0.8.0, sent by the gateway itself): render a job uploaded on another device; see render/relay.ts. */
 export type CommandKind = (typeof ALLOWED_KINDS)[number];
 
@@ -28,6 +29,8 @@ export interface AgentReady {
   id: string;
   nama: string;
   siap: boolean;
+  /** OpenCode with the user's own API (engine 0.9.0): the API's host */
+  api?: string;
 }
 
 export interface Capabilities {

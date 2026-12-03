@@ -15,13 +15,23 @@ import fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { AgentReady, Command } from '../../../protocol/src/index.js';
-import { projectDir } from '../config/paths.js';
+import { agentDir, dataDir, projectDir } from '../config/paths.js';
 import { VERSION } from '../config/version.js';
 import { MCP_INSTRUCTIONS } from './instructions.js';
 import { isSupported } from './registry.js';
 import { bridgeScript } from './linux.js';
+import { cancelRemoteLogin, checkReady, logoutAgent, remoteLoginState, sendRemoteCode, startRemoteLogin } from './login.js';
+import { OPENCODE, fetchApiModels, opencodeApi, removeOpencodeApi, saveOpencodeApi } from './opencode.js';
 import { AgentSessions, insideFolder, type McpServerStdio, type PermissionRequest } from './session.js';
 import { agentEnv, readInstalled, type InstalledAgent } from './store.js';
+
+const hostOf = (u: string) => {
+  try {
+    return new URL(u).host;
+  } catch {
+    return u.slice(0, 60);
+  }
+};
 
 export interface AgentConn {
   news(kind: string, body: Record<string, unknown>): void;
@@ -55,7 +65,9 @@ export type AgentEvent =
   | { type: 'permission'; agent: string; title: string; command?: string }
   | { type: 'answer'; agent: string; allowed: boolean }
   | { type: 'option'; agent: string; what: string; value: string }
-  | { type: 'stopped'; agent: string; code: number | null };
+  | { type: 'stopped'; agent: string; code: number | null }
+  /** its account changed on this device: restarted so the next chat uses the new one */
+  | { type: 'account'; agent: string };
 
 const MAX_NEWS = 180 * 1024;
 /** tool arguments sent on to the tab: the gateway refuses messages over 256 KB */
@@ -250,6 +262,13 @@ export function createAgentService(o: AgentServiceOptions) {
     o.conn.news('agen', { sessionId, ...body });
   };
 
+  /** agents being stopped because their account changed (see onExit) */
+  const accountRestart = new Set<string>();
+  const restartForAccount = (agentId: string) => {
+    if (!sessions.running().includes(agentId)) return Promise.resolve(false);
+    accountRestart.add(agentId);
+    return sessions.stopAgent(agentId);
+  };
   const sessions = new AgentSessions({
     agent: (id) => readInstalled().find((a) => a.id === id),
     env: (id) => agentEnv(id),
@@ -273,7 +292,12 @@ export function createAgentService(o: AgentServiceOptions) {
         setTimeout(() => permissions.has(id) && done(null), 5 * 60_000).unref();
         control(sessionId, { izin: { id, judul: String(req.toolCall.title ?? ''), jenis: String(req.toolCall.kind ?? ''), perintah: commandText(req), wajibTanya: info.mustAsk, opsi: req.options } });
       }),
-    onExit: (agentId, code) => (o.conn.news('agen', { agentId, berhenti: code }), emit({ type: 'stopped', agent: nameOf(agentId), code })),
+    // `akun`: stopped on purpose because its account changed: the web starts the chat again by itself
+    onExit: (agentId, code) => {
+      const akun = accountRestart.delete(agentId);
+      o.conn.news('agen', { agentId, berhenti: code, ...(akun ? { akun: true } : {}) });
+      if (!akun) emit({ type: 'stopped', agent: nameOf(agentId), code });
+    },
     flushMs: o.flushMs ?? 100,
   });
 
@@ -291,14 +315,27 @@ export function createAgentService(o: AgentServiceOptions) {
       const fresh = !sessions.running().includes(agentId);
       const t0 = Date.now();
       if (fresh) emit({ type: 'starting', agent: a.name });
-      const { sessionId, dimuat, routeId, opsi } = await sessions.open({ agentId, projectId, resumeId: text(c, 'resume') || undefined });
+      const alat = Array.isArray(c.alat) ? c.alat : undefined;
+      // the tab's tools are registered before the agent hears of the chat (OpenCode lists them during session/new)
+      let early = '';
+      const register = (id: string) => {
+        early = id;
+        routes.set(id, { dari: c.dari, tab, alat: alat ?? [], projectId, agentId });
+      };
+      let opened;
+      try {
+        opened = await sessions.open({ agentId, projectId, resumeId: text(c, 'resume') || undefined, onRoute: register });
+      } catch (e) {
+        if (early) routes.delete(early);
+        throw e;
+      }
+      const { sessionId, dimuat, routeId, opsi } = opened;
       if (fresh) emit({ type: 'ready', agent: a.name, ms: Date.now() - t0 });
       // a live chat picked up again (reload, reconnect) is not news
       if (dimuat !== 'hidup') emit({ type: 'chat', agent: a.name, resumed: dimuat === 'load' });
-      const alat = Array.isArray(c.alat) ? c.alat : undefined;
       const r = routes.get(routeId);
       if (!r) routes.set(routeId, { dari: c.dari, tab, alat: alat ?? [], projectId, agentId });
-      else {
+      else if (routeId !== early) {
         // a live session re-attached: the tools move only to the same browser tab (reload / reconnect)
         if (tab && r.tab === tab) r.dari = c.dari;
         if (alat) r.alat = alat;
@@ -347,6 +384,44 @@ export function createAgentService(o: AgentServiceOptions) {
       const r = await sessions.setOption(text(c, 'sessionId'), { jenis: macam, id: text(c, 'id'), nilai: text(c, 'nilai'), nama: text(c, 'nama') });
       emit({ type: 'option', agent: nameOf(sessions.agentOf(text(c, 'sessionId'))), what: macam === 'opsi' ? text(c, 'id') : macam, value: text(c, 'nilai') });
       return r;
+    },
+    /**
+     * The agent's account from HypeFrame Web (engine 0.9.0): sign out, sign in (the web shows the sign-in page's link
+     * and passes the code back), and OpenCode's own API. `aksi`, not `jenis`: on the wire `jenis` is the command kind.
+     */
+    'agen.akun': async (c: Command): Promise<Record<string, unknown>> => {
+      const agentId = text(c, 'agentId');
+      const aksi = text(c, 'aksi');
+      if (aksi === 'api-model') return { model: await fetchApiModels(text(c, 'url'), text(c, 'kunci')) };
+      if (!readInstalled().some((x) => x.id === agentId)) throw new Error('Agen belum dipasang di mesin ini.');
+      switch (aksi) {
+        case 'keluar': {
+          const hasil = await logoutAgent(agentId);
+          await restartForAccount(agentId);
+          return { hasil };
+        }
+        case 'masuk':
+          return { ...startRemoteLogin(agentId) };
+        case 'status':
+          return { ...(remoteLoginState(agentId) ?? { tahap: 'tidak-ada' }) };
+        case 'kode':
+          return { ...sendRemoteCode(agentId, text(c, 'kode')) };
+        case 'batal':
+          return cancelRemoteLogin(agentId), {};
+        case 'api-simpan': {
+          if (agentId !== OPENCODE) throw new Error('API sendiri hanya untuk OpenCode.');
+          const models = Array.isArray(c.model) ? (c.model as unknown[]).filter((m): m is string => typeof m === 'string') : [];
+          saveOpencodeApi({ url: text(c, 'url'), key: text(c, 'kunci'), models, name: text(c, 'nama') || undefined });
+          await restartForAccount(OPENCODE);
+          return { siap: await checkReady(OPENCODE) };
+        }
+        case 'api-hapus':
+          removeOpencodeApi();
+          await restartForAccount(OPENCODE);
+          return {};
+        default:
+          throw new Error('Pilihan tidak dikenal.');
+      }
     },
     /** The saved history of a chat in this project folder (also after the engine restarted). */
     'agen.riwayat': async (c: Command) => {
@@ -441,10 +516,37 @@ export function createAgentService(o: AgentServiceOptions) {
 
   /** What the web sees in the device list: supported (and local test) agents with their ready state. */
   function capabilities(): AgentReady[] {
+    const api = opencodeApi();
     return readInstalled()
       .filter((a) => isSupported(a.id) || process.env.HYPEFRAME_ACP_REGISTRY)
       .slice(0, 8)
-      .map((a) => ({ id: a.id, nama: a.name, siap: a.ready === true }));
+      .map((a) => ({ id: a.id, nama: a.name, siap: a.ready === true, ...(a.id === OPENCODE && api ? { api: hostOf(api.url) } : {}) }));
+  }
+
+  // An agent's account files (signed in or out in a terminal, or from the web, a new key, OpenCode's own API): a running
+  // agent still holds the old account, so it is stopped; the next chat starts it with the new one.
+  const stamps = new Map<string, string>();
+  const stampOf = (id: string) =>
+    [path.join(agentDir(), id, 'agent.json'), path.join(agentDir(), id, 'env.json'), ...(id === OPENCODE ? [path.join(dataDir(), 'opencode.json')] : [])]
+      .map((f) => fs.statSync(f, { throwIfNoEntry: false })?.mtimeMs ?? 0)
+      .join(':');
+  /** Returns the names of agents restarted because their account changed (called every few seconds by start). */
+  function checkAccounts(): string[] {
+    const running = sessions.running();
+    const restarted: string[] = [];
+    for (const id of running) {
+      const now = stampOf(id);
+      const before = stamps.get(id);
+      stamps.set(id, now);
+      if (before !== undefined && before !== now) {
+        void restartForAccount(id);
+        stamps.delete(id);
+        restarted.push(nameOf(id));
+        emit({ type: 'account', agent: nameOf(id) });
+      }
+    }
+    for (const id of [...stamps.keys()]) if (!running.includes(id)) stamps.delete(id);
+    return restarted;
   }
 
   /** For the status shown in the terminal: open chats, chats working on a message, agents running. */
@@ -453,5 +555,5 @@ export function createAgentService(o: AgentServiceOptions) {
   }
 
   // stopping the engine stops every agent: that is not news
-  return { work, route, capabilities, activity, key, stop: () => ((stopping = true), clearInterval(ticker), sessions.stopAll()) };
+  return { work, route, capabilities, checkAccounts, activity, key, stop: () => ((stopping = true), clearInterval(ticker), sessions.stopAll()) };
 }

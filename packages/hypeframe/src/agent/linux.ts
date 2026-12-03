@@ -151,7 +151,8 @@ done
 /** Small programs in <data>/linux/bin: xdg-open (and its usual other names) and the tool bridge. */
 export function writeHelpers() {
   const bin = path.join(linuxDir(), 'bin');
-  const open = `#!/bin/sh\n# HypeFrame: open a link in the phone's browser (the engine watches this file)\n[ -n "$1" ] || exit 0\nprintf '%s\\n' "$1" >> "${openFile()}"\n`;
+  // HF_TANPA_BUKA: a login started from HypeFrame Web hands the link to the web, not to this phone's browser
+  const open = `#!/bin/sh\n# HypeFrame: open a link in the phone's browser (the engine watches this file)\n[ -n "$1" ] || exit 0\n[ -n "$HF_TANPA_BUKA" ] && exit 0\nprintf '%s\\n' "$1" >> "${openFile()}"\n`;
   fs.writeFileSync(path.join(bin, 'xdg-open'), open, { mode: 0o755 });
   for (const n of ['x-www-browser', 'www-browser', 'sensible-browser']) fs.writeFileSync(path.join(bin, n), open, { mode: 0o755 });
   fs.writeFileSync(bridgeScript(), BRIDGE_SH, { mode: 0o755 });

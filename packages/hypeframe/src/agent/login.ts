@@ -2,8 +2,9 @@
 // own ACP methods: the agent's account sign-in first (a terminal login run right here, or the agent's own login
 // method through authenticate), an API key (env-var method, stored owner-only) only when it offers nothing else.
 // "Ready" = the agent can open a session.
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { projectDir } from '../config/paths.js';
+import { writeHelpers } from './linux.js';
 import { t } from '../ui/locale.js';
 import { AcpProcess, agentSpawn, type AuthMethod } from './acp.js';
 import { agentEnv, forgetAgentSecrets, readInstalled, saveAgentEnv, setReady, type InstalledAgent } from './store.js';
@@ -132,4 +133,150 @@ export async function loginAgent(id: string, io: LoginIo): Promise<boolean> {
     saveAgentEnv(id, { [name]: value.trim() });
   }
   return checkReady(id);
+}
+
+// ---------- signing in from HypeFrame Web (the web shows the link and asks for the code; nothing on this screen) ----------
+
+/** Where a sign-in started from the web is. `tautan`: the sign-in page; 'kode': the agent waits for the code from it. */
+export interface RemoteLoginState {
+  tahap: 'mulai' | 'tautan' | 'kode' | 'cek' | 'selesai' | 'gagal';
+  tautan?: string;
+  /** 'kode' = a code from the sign-in page is typed back (Antigravity); 'browser' = the page finishes it by itself */
+  cara?: 'kode' | 'browser';
+  pesan?: string;
+}
+
+const ANSI = /\x1b\[[0-9;?<>=]*[A-Za-z]|\x1b\][^\x07]*\x07|\r/g;
+const CODE_PROMPT = /paste the authorization code|authorization code|enter the code/i;
+const remote = new Map<string, RemoteLogin>();
+
+class RemoteLogin {
+  state: RemoteLoginState = { tahap: 'mulai' };
+  private child?: ChildProcess;
+  private proc?: AcpProcess;
+  private text = '';
+  private ended = false;
+  private timer?: NodeJS.Timeout;
+
+  constructor(private readonly id: string) {}
+
+  async start() {
+    const a = readInstalled().find((x) => x.id === this.id);
+    if (!a) return this.fail('Agen belum dipasang di mesin ini.');
+    if (a.launch.linux) writeHelpers();
+    // HF_TANPA_BUKA: the link goes to the web, not to this device's browser
+    const env = { ...agentEnv(this.id), HF_TANPA_BUKA: '1' };
+    this.timer = setTimeout(() => this.cancel('Waktu masuk habis (10 menit). Coba lagi.'), 10 * 60_000);
+    this.timer.unref?.();
+    const scan = linkScanner((u) => this.link(u));
+    const proc = (this.proc = new AcpProcess());
+    proc.on('stderr', scan);
+    let method: AuthMethod | undefined;
+    try {
+      const init = await proc.start(a, projectDir('_cek'), env);
+      method = pick(init.authMethods ?? []);
+      if (method && (!method.type || method.type === 'agent') && !isKey(method)) {
+        // the agent's own sign-in in a browser (e.g. ChatGPT for Codex): its link goes to the web
+        this.state = { ...this.state, cara: 'browser' };
+        await proc.request('authenticate', { methodId: method.id }, 10 * 60_000);
+        await proc.stop();
+        return this.finish();
+      }
+    } catch (e) {
+      await proc.stop();
+      return this.fail(e instanceof Error ? e.message : String(e));
+    }
+    await proc.stop();
+    if (method?.type !== 'terminal') return this.fail('Agen ini masuk dengan kunci API, bukan akun. Atur kuncinya di perangkat yang menjalankan mesin.');
+    // a terminal login (Antigravity): in a terminal of its own, its output read here, the code typed in for the user
+    this.state = { ...this.state, cara: 'kode' };
+    const [cmd, args, childEnv] = agentSpawn(a, { ...env, ...(method.env ?? {}) }, method.args ?? [], { pty: true });
+    const child = (this.child = spawn(cmd, args, { env: childEnv, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }));
+    const feed = (d: Buffer) => {
+      const t = String(d).replace(ANSI, '');
+      this.text = (this.text + t).slice(-8000);
+      // (whole lines only: a link can arrive in two pieces)
+      scan(t);
+      if (CODE_PROMPT.test(this.text) && (this.state.tahap === 'tautan' || this.state.tahap === 'mulai') && this.state.tautan) this.state = { ...this.state, tahap: 'kode' };
+    };
+    child.stdout?.on('data', feed);
+    child.stderr?.on('data', feed);
+    child.stdin?.on('error', () => undefined);
+    child.on('error', (e) => this.fail(e.message));
+    child.on('exit', (code) => (code === 0 ? void this.finish() : this.fail(lastLines(this.text) || `Masuk berhenti (kode ${code}).`)));
+  }
+
+  private link(u: string) {
+    if (this.ended || this.state.tautan) return;
+    this.state = { ...this.state, tautan: u, tahap: CODE_PROMPT.test(this.text) && this.state.cara === 'kode' ? 'kode' : 'tautan' };
+  }
+
+  sendCode(code: string) {
+    const k = code.trim().slice(0, 2000);
+    if (!k || !this.child || this.state.tahap !== 'kode') throw new Error('Belum ada yang menunggu kode. Mulai masuk lagi.');
+    // the whole page address is fine too (the agents read the code from it)
+    this.child.stdin?.write(`${k}\r`);
+    this.state = { ...this.state, tahap: 'cek' };
+  }
+
+  private async finish() {
+    if (this.ended) return;
+    this.state = { ...this.state, tahap: 'cek' };
+    const ok = await checkReady(this.id);
+    this.end(ok ? { tahap: 'selesai' } : { tahap: 'gagal', pesan: 'Masuk selesai, tapi agen belum bisa membuka obrolan. Coba lagi.' });
+  }
+
+  private fail(pesan: string) {
+    if (this.ended) return;
+    setReady(this.id, false);
+    this.end({ ...this.state, tahap: 'gagal', pesan: pesan.slice(0, 400) });
+  }
+
+  cancel(pesan = 'Masuk dibatalkan.') {
+    this.child?.kill();
+    void this.proc?.stop();
+    this.fail(pesan);
+  }
+
+  private end(s: RemoteLoginState) {
+    this.ended = true;
+    clearTimeout(this.timer);
+    this.state = s;
+  }
+
+  get done() {
+    return this.ended;
+  }
+}
+
+/** The last meaningful lines of a login's output (why it failed), without the link. */
+function lastLines(t: string): string {
+  return t
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !/^https?:\/\//.test(l))
+    .slice(-2)
+    .join(' ')
+    .slice(0, 300);
+}
+
+/** Start (or restart, when the last one ended) a sign-in from the web for this agent. */
+export function startRemoteLogin(id: string): RemoteLoginState {
+  const old = remote.get(id);
+  if (old && !old.done) return old.state;
+  const r = new RemoteLogin(id);
+  remote.set(id, r);
+  void r.start();
+  return r.state;
+}
+export const remoteLoginState = (id: string): RemoteLoginState | null => remote.get(id)?.state ?? null;
+export function sendRemoteCode(id: string, code: string): RemoteLoginState {
+  const r = remote.get(id);
+  if (!r) throw new Error('Belum ada yang menunggu kode. Mulai masuk lagi.');
+  r.sendCode(code);
+  return r.state;
+}
+export function cancelRemoteLogin(id: string) {
+  const r = remote.get(id);
+  if (r && !r.done) r.cancel();
 }

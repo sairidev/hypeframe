@@ -268,7 +268,8 @@ subscription, use Claude's own apps and connect HypeFrame over MCP (HypeFrame We
 ## Security and privacy
 
 - **Allowed messages only.** The engine accepts `status`, `kunci` (render key) and the agent chat messages
-  `agen.mulai`, `agen.kirim`, `agen.izin`, `agen.batal`, `agen.opsi` and `agen.riwayat`, and nothing else. The gateway filters too, but the engine
+  `agen.mulai`, `agen.kirim`, `agen.izin`, `agen.batal`, `agen.opsi`, `agen.riwayat` and `agen.akun` (the agent's
+  account: sign in/out, OpenCode's own API), plus `render.relai` from the gateway, and nothing else. The gateway filters too, but the engine
   never relies on that. A chat message can only reach an agent you installed and logged in to on this machine; there is
   no remote terminal.
 - **Local render service** listens on `127.0.0.1` only. CORS is limited to the HypeFrame Web origin, with Chrome's

@@ -4,7 +4,8 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import readline from 'node:readline';
 import { VERSION } from '../config/version.js';
-import { linuxCommand } from './linux.js';
+import { onPath } from '../util/which.js';
+import { linuxCommand, shQuote } from './linux.js';
 import type { InstalledAgent } from './store.js';
 
 export interface AuthMethod {
@@ -41,12 +42,20 @@ type Pending = { ok: (v: any) => void; fail: (e: Error) => void };
  * How to start an agent: as it is, or (launch.linux, Android) inside the Linux mini, where its variables go through
  * env(1) because proot-distro starts commands with a clean environment. `extraArgs` follow the agent's own arguments.
  */
-export function agentSpawn(agent: InstalledAgent, env: Record<string, string> = {}, extraArgs: string[] = []): [string, string[], Record<string, string | undefined>] {
+export function agentSpawn(agent: InstalledAgent, env: Record<string, string> = {}, extraArgs: string[] = [], opts: { pty?: boolean } = {}): [string, string[], Record<string, string | undefined>] {
+  const all = [...agent.launch.args, ...extraArgs];
+  // `pty`: a terminal for programs that only ask in a terminal (Antigravity's login), with pipes on our side: util-linux
+  // `script` (in every Ubuntu/Debian, so always in the Linux mini) gives the program a terminal 400 columns wide, so a
+  // long sign-in link is never broken into lines. Windows has no such tool: pipes as they are.
+  const inTerminal = (cmd: string) => `stty cols 400 rows 50 2>/dev/null; exec ${[cmd, ...all].map(shQuote).join(' ')}`;
   if (agent.launch.linux) {
-    const [cmd, args] = linuxCommand(agent.launch.cmd, [...agent.launch.args, ...extraArgs], { ...agent.launch.env, ...env });
+    const [cmd, args] = opts.pty ? linuxCommand('/usr/bin/script', ['-qfec', inTerminal(agent.launch.cmd), '/dev/null'], { ...agent.launch.env, ...env }) : linuxCommand(agent.launch.cmd, all, { ...agent.launch.env, ...env });
     return [cmd, args, { ...process.env }];
   }
-  return [agent.launch.cmd, [...agent.launch.args, ...extraArgs], { ...process.env, ...agent.launch.env, ...env }];
+  const childEnv = { ...process.env, ...agent.launch.env, ...env };
+  if (opts.pty && process.platform === 'linux' && onPath('script')) return ['script', ['-qfec', inTerminal(agent.launch.cmd), '/dev/null'], childEnv];
+  if (opts.pty && process.platform === 'darwin') return ['script', ['-q', '/dev/null', agent.launch.cmd, ...all], childEnv];
+  return [agent.launch.cmd, all, childEnv];
 }
 
 export class AcpProcess extends EventEmitter {

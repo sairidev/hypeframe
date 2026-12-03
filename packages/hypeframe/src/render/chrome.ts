@@ -17,21 +17,37 @@ const ANDROID_ARGS = ['--no-sandbox', '--disable-dev-shm-usage'];
  * differ, and Android limits what apps may do): the network service inside the browser process, then everything in one
  * process. The first set that works is remembered (<data>/chrome-flags.json) and used for every render.
  */
-export const ANDROID_FALLBACKS: readonly string[][] = [[], ['--enable-features=NetworkServiceInProcess2'], ['--single-process', '--no-zygote']];
+/**
+ * Ways to start Chrome on Android, tried in turn: extra flags, and `pipe` (puppeteer talks to Chrome over stdin/stdout
+ * instead of the DevTools WebSocket: "socket hang up" = Chromium closed before the socket answered).
+ */
+export interface CaraChrome {
+  args: string[];
+  pipe: boolean;
+}
+export const ANDROID_FALLBACKS: readonly CaraChrome[] = [
+  { args: [], pipe: false },
+  { args: [], pipe: true },
+  { args: ['--enable-features=NetworkServiceInProcess2'], pipe: true },
+  { args: ['--single-process', '--no-zygote'], pipe: true },
+  { args: ['--enable-features=NetworkServiceInProcess2'], pipe: false },
+  { args: ['--single-process', '--no-zygote'], pipe: false },
+];
 const flagsFile = () => path.join(dataDir(), 'chrome-flags.json');
-const sameFlags = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
-function savedFlags(): string[] {
+const sameCara = (a: CaraChrome, b: CaraChrome) => a.pipe === b.pipe && a.args.length === b.args.length && a.args.every((x, i) => x === b.args[i]);
+function savedCara(): CaraChrome {
   try {
-    const a = JSON.parse(fs.readFileSync(flagsFile(), 'utf8')).args;
-    // only a set from the list above: the file never adds anything else to Chrome's command line
-    return Array.isArray(a) && ANDROID_FALLBACKS.some((f) => sameFlags(f, a)) ? [...a] : [];
+    const j = JSON.parse(fs.readFileSync(flagsFile(), 'utf8'));
+    const c = { args: Array.isArray(j.args) ? j.args.map(String) : [], pipe: j.pipe === true };
+    // only a way from the list above: the file never adds anything else to Chrome's command line
+    return ANDROID_FALLBACKS.some((f) => sameCara(f, c)) ? c : { args: [], pipe: false };
   } catch {
-    return [];
+    return { args: [], pipe: false };
   }
 }
-function saveFlags(a: readonly string[]) {
+function saveCara(c: CaraChrome) {
   try {
-    if (a.length) fs.writeFileSync(flagsFile(), JSON.stringify({ args: a }));
+    if (c.args.length || c.pipe) fs.writeFileSync(flagsFile(), JSON.stringify(c));
     else fs.rmSync(flagsFile(), { force: true });
   } catch {
     // not remembered: the next check tries again
@@ -40,21 +56,25 @@ function saveFlags(a: readonly string[]) {
 
 /** Extra Chrome arguments for this platform (Android: see ANDROID_ARGS, plus the flags that worked on this phone). */
 export function chromePlatformArgs(android = isAndroid()): string[] {
-  return android ? [...ANDROID_ARGS, ...savedFlags()] : [];
+  return android ? [...ANDROID_ARGS, ...savedCara().args] : [];
+}
+/** Talk to Chrome over a pipe instead of the DevTools socket (Android, when that is what worked). */
+export function chromePipe(android = isAndroid()): boolean {
+  return android && savedCara().pipe;
 }
 
 /**
- * Run `attempt` with extra Chrome flags: elsewhere once with none; on Android the remembered set first, then the other
- * fallbacks, remembering the first that works. All failing: the first error (the one with the usual flags).
+ * Run `attempt` with a way to start Chrome: elsewhere once, as it is; on Android the remembered way first, then the
+ * others, remembering the first that works. All failing: the first error (the one with the usual way).
  */
-export async function probeChrome<T>(attempt: (extra: string[]) => Promise<T>, android = isAndroid()): Promise<T> {
-  if (!android) return attempt([]);
-  const saved = savedFlags();
+export async function probeChrome<T>(attempt: (cara: CaraChrome) => Promise<T>, android = isAndroid()): Promise<T> {
+  if (!android) return attempt({ args: [], pipe: false });
+  const saved = savedCara();
   let first: unknown;
-  for (const extra of [saved, ...ANDROID_FALLBACKS.filter((f) => !sameFlags(f, saved))]) {
+  for (const cara of [saved, ...ANDROID_FALLBACKS.filter((f) => !sameCara(f, saved))]) {
     try {
-      const r = await attempt([...extra]);
-      if (!sameFlags(extra, saved)) saveFlags(extra);
+      const r = await attempt({ args: [...cara.args], pipe: cara.pipe });
+      if (!sameCara(cara, saved)) saveCara(cara);
       return r;
     } catch (e) {
       first ??= e;
@@ -139,7 +159,7 @@ export interface ChromeInfo {
   avc: boolean;
   /** VP9 with alpha (transparent clips). Headless Chrome on Windows, for one, has none. */
   transparent: boolean;
-  /** Android: the fallback flags this phone's Chromium needed (empty: none) */
+  /** Android: the fallback flags this phone's Chromium needed ("pipe" = no DevTools socket; empty: none) */
   extra?: string[];
 }
 
@@ -167,15 +187,15 @@ const TRY_ENCODER = `async (c) => {
  * waits forever when handed a transparent clip on a Chrome without VP9 alpha, so the engine must know up front.
  */
 export async function checkChrome(chrome: string, { gpu = false, android = isAndroid() } = {}): Promise<ChromeInfo> {
-  return probeChrome(async (extra) => ({ ...(await checkOnce(chrome, gpu, android ? [...ANDROID_ARGS, ...extra] : [])), extra }), android);
+  return probeChrome(async (cara) => ({ ...(await checkOnce(chrome, gpu, android ? [...ANDROID_ARGS, ...cara.args] : [], cara.pipe)), extra: [...cara.args, ...(cara.pipe ? ['pipe'] : [])] }), android);
 }
 
-async function checkOnce(chrome: string, gpu: boolean, platformArgs: string[]): Promise<ChromeInfo> {
+async function checkOnce(chrome: string, gpu: boolean, platformArgs: string[], pipe = false): Promise<ChromeInfo> {
   const srv = http.createServer((_q, r) => (r.writeHead(200, { 'content-type': 'text/html' }), r.end('<!doctype html><title>check</title>')));
   await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok));
   let b: Awaited<ReturnType<typeof puppeteer.launch>>;
   try {
-    b = await puppeteer.launch({ executablePath: chrome, headless: true, protocolTimeout: 60_000, args: ['--no-first-run', '--disable-extensions', ...(gpu ? [] : softwareGpuArgs), ...platformArgs] });
+    b = await puppeteer.launch({ executablePath: chrome, headless: true, pipe, protocolTimeout: 60_000, args: ['--no-first-run', '--disable-extensions', ...(gpu ? [] : softwareGpuArgs), ...platformArgs] });
   } catch (e) {
     srv.close();
     throw e;
