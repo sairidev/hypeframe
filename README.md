@@ -255,8 +255,8 @@ subscription, use Claude's own apps and connect HypeFrame over MCP (HypeFrame We
 - Each chat works in `~/.hypeframe/proyek/<project>`. What HypeFrame enforces:
   - file reads and writes the agent asks HypeFrame to do outside that folder are refused;
   - permission requests that name a place outside it are rejected without asking;
-  - requests that name no place, and every terminal command, wait for your approval on the web, whatever the
-    permission setting;
+  - requests that name no place, and terminal commands, follow the permission mode on the web (Settings > AI tool
+    permissions): Manual asks you, Automatic runs them, Off refuses them;
   - agent modes that skip asking (such as "bypass permissions", "accept edits" or "full access" in your own agent
     settings) are switched back to the normal mode for every chat.
 - An agent's own built-in tools that never ask (for example reading files) follow that agent's own settings, and
@@ -264,14 +264,23 @@ subscription, use Claude's own apps and connect HypeFrame over MCP (HypeFrame We
 - HypeFrame tools (create a project, add clips, render…) reach the agent through `hypeframe mcp-bridge` and run in the
   HypeFrame Web tab that sent the message, with the same permission rules as any AI. When no tab is open, the agent
   gets a clear error and the terminal says so.
+- **Full terminal** (0.9.3): the terminal button in an agent's chat on the web opens the agent's own terminal program on
+  this device (OpenCode's TUI, the Codex CLI, Antigravity's `agy`) in that browser tab, so every command, setting,
+  model and mode of the agent works there. Inside it the agent's own settings apply (HypeFrame's permission rules cover
+  only the HypeFrame tools it gets). The Codex CLI is downloaded once from its GitHub release (sha256 checked) unless
+  `codex` is already installed. Needs the installed program (Bun's pseudo terminal, also on Windows), or Node on Linux
+  and Android.
 
 ## Security and privacy
 
 - **Allowed messages only.** The engine accepts `status`, `kunci` (render key) and the agent chat messages
   `agen.mulai`, `agen.kirim`, `agen.izin`, `agen.batal`, `agen.opsi`, `agen.riwayat` and `agen.akun` (the agent's
-  account: sign in/out, OpenCode's own API), plus `render.relai` from the gateway, and nothing else. The gateway filters too, but the engine
-  never relies on that. A chat message can only reach an agent you installed and logged in to on this machine; there is
-  no remote terminal.
+  account: sign in/out, OpenCode's own API), `terminal.buka` / `terminal.tutup` with their `tty` stream (an agent's full
+  terminal), plus `render.relai` from the gateway, and nothing else. The gateway filters too, but the engine never
+  relies on that. A chat message can only reach an agent you installed and logged in to on this machine. The full
+  terminal only starts an installed agent's own terminal program in its project folder (never a shell of its own), for a
+  signed-in tab of the engine's owner; keystrokes count only from the tab that has it, and a terminal no tab looks at
+  for 15 minutes is closed.
 - **Local render service** listens on `127.0.0.1` only. CORS is limited to the HypeFrame Web origin, with Chrome's
   local network access permission. Every render needs a ticket signed (HMAC-SHA256) with a random key made each time
   the engine starts; the key is only handed, through the gateway, to tabs signed in as the engine's owner.

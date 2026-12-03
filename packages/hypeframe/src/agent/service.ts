@@ -24,6 +24,7 @@ import { cancelRemoteLogin, checkReady, logoutAgent, remoteLoginState, sendRemot
 import { OPENCODE, fetchApiModels, opencodeApi, removeOpencodeApi, saveOpencodeApi } from './opencode.js';
 import { AgentSessions, insideFolder, type McpServerStdio, type PermissionRequest } from './session.js';
 import { agentEnv, readInstalled, type InstalledAgent } from './store.js';
+import { createTerminals, hasTerminal } from './terminal.js';
 
 const hostOf = (u: string) => {
   try {
@@ -36,6 +37,8 @@ const hostOf = (u: string) => {
 export interface AgentConn {
   news(kind: string, body: Record<string, unknown>): void;
   request(ke: string, kind: 'alat', body: Record<string, unknown>, timeoutMs?: number): Promise<Record<string, unknown>>;
+  /** terminal output to one tab (engine 0.9.3, see terminal.ts) */
+  tty?(ke: string, body: Record<string, unknown>): void;
 }
 export interface AgentServiceOptions {
   conn: AgentConn;
@@ -67,7 +70,10 @@ export type AgentEvent =
   | { type: 'option'; agent: string; what: string; value: string }
   | { type: 'stopped'; agent: string; code: number | null }
   /** its account changed on this device: restarted so the next chat uses the new one */
-  | { type: 'account'; agent: string };
+  | { type: 'account'; agent: string }
+  /** its full terminal was opened from the web, or ended (engine 0.9.3) */
+  | { type: 'terminal'; agent: string }
+  | { type: 'terminalClosed'; agent: string; code: number | null };
 
 const MAX_NEWS = 180 * 1024;
 /** tool arguments sent on to the tab: the gateway refuses messages over 256 KB */
@@ -303,7 +309,27 @@ export function createAgentService(o: AgentServiceOptions) {
 
   const text = (c: Command, k: string) => (typeof c[k] === 'string' ? (c[k] as string) : '');
 
+  // full terminals (terminal.ts): the agent's own terminal program, with its HypeFrame tools bound to the opening tab
+  const terminals = createTerminals({
+    conn: { tty: (ke, b) => o.conn.tty?.(ke, b) },
+    agent: (id) => readInstalled().find((a) => a.id === id),
+    openRoute: (r) => {
+      const routeId = `t${crypto.randomBytes(12).toString('base64url')}`;
+      routes.set(routeId, { ...r });
+      const agent = readInstalled().find((a) => a.id === r.agentId);
+      return { routeId, mcp: mcpServerFor(agent, `http://127.0.0.1:${o.port()}/agen/mcp/${r.projectId}/${routeId}`, key, o.bridge) };
+    },
+    moveRoute: (id, dari, tab, alat) => {
+      const r = routes.get(id);
+      if (r) ((r.dari = dari), (r.tab = tab || r.tab), alat && (r.alat = alat));
+    },
+    dropRoute: (id) => void routes.delete(id),
+    onEvent: (e) => emit(e.type === 'open' ? { type: 'terminal', agent: e.agent } : { type: 'terminalClosed', agent: e.agent, code: e.code ?? null }),
+  });
+
   const work = {
+    'terminal.buka': (c: Command) => terminals.work['terminal.buka'](c),
+    'terminal.tutup': (c: Command) => terminals.work['terminal.tutup'](c),
     'agen.mulai': async (c: Command) => {
       const agentId = text(c, 'agentId');
       const projectId = text(c, 'projectId');
@@ -520,7 +546,7 @@ export function createAgentService(o: AgentServiceOptions) {
     return readInstalled()
       .filter((a) => isSupported(a.id) || process.env.HYPEFRAME_ACP_REGISTRY)
       .slice(0, 8)
-      .map((a) => ({ id: a.id, nama: a.name, siap: a.ready === true, ...(a.id === OPENCODE && api ? { api: hostOf(api.url) } : {}) }));
+      .map((a) => ({ id: a.id, nama: a.name, siap: a.ready === true, ...(a.id === OPENCODE && api ? { api: hostOf(api.url) } : {}), ...(hasTerminal(a) ? { terminal: true } : {}) }));
   }
 
   // An agent's account files (signed in or out in a terminal, or from the web, a new key, OpenCode's own API): a running
@@ -555,5 +581,15 @@ export function createAgentService(o: AgentServiceOptions) {
   }
 
   // stopping the engine stops every agent: that is not news
-  return { work, route, capabilities, checkAccounts, activity, key, stop: () => ((stopping = true), clearInterval(ticker), sessions.stopAll()) };
+  return {
+    work,
+    route,
+    capabilities,
+    checkAccounts,
+    activity,
+    key,
+    /** a terminal stream message from a tab (typing, size, still watching) */
+    tty: terminals.input,
+    stop: () => ((stopping = true), clearInterval(ticker), terminals.stopAll(), sessions.stopAll()),
+  };
 }

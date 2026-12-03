@@ -247,8 +247,8 @@ Setelan → MCP).
 - Setiap obrolan bekerja di `~/.hypeframe/proyek/<project>`. Yang dijaga HypeFrame:
   - baca/tulis berkas lewat HypeFrame di luar folder itu ditolak;
   - permintaan izin untuk tempat di luar folder itu ditolak tanpa ditanyakan;
-  - permintaan yang tidak menyebut tempat, dan setiap perintah terminal, menunggu persetujuanmu di web, apa pun setelan
-    izinnya;
+  - permintaan yang tidak menyebut tempat, dan perintah terminal, mengikuti mode izin di web (Setelan > Izin alat AI):
+    Manual bertanya dulu, Otomatis langsung menjalankan, Tidak menolak;
   - mode agen yang melewati izin (mis. "bypass permissions", "accept edits", atau "full access" di setelan agenmu) dikembalikan
     ke mode biasa di setiap obrolan, dan tidak ditawarkan di web.
 - Alat bawaan agen yang tidak pernah bertanya mengikuti setelan agen itu sendiri, dan HypeFrame tidak mengurung proses
@@ -258,13 +258,21 @@ Setelan → MCP).
   meneruskan.
 - Berkas yang dibuat agen di folder project (gambar, audio, video, huruf, Lottie/JSON, sampai 4 MB) masuk ke project
   yang terbuka lewat alat `add_file_from_computer`.
+- **Terminal penuh** (0.9.3): tombol terminal di obrolan agen di web membuka program terminal asli agen itu di perangkat
+  ini (TUI OpenCode, Codex CLI, `agy` Antigravity) di tab browser tersebut, jadi semua perintah, pengaturan, model, dan
+  mode agen bisa dipakai. Di dalamnya berlaku setelan agen itu sendiri (aturan izin HypeFrame hanya untuk alat HypeFrame
+  yang ia dapat). Codex CLI diunduh sekali dari rilis GitHub resminya (sha256 diperiksa), kecuali `codex` sudah
+  terpasang. Butuh program dari pemasang (terminal semu Bun, juga di Windows), atau Node di Linux dan Android.
 
 ## Keamanan dan privasi
 
 - **Hanya pesan yang diizinkan.** Mesin menerima `status`, `kunci` (kunci render), dan pesan obrolan agen
-  (`agen.mulai`, `agen.kirim`, `agen.izin`, `agen.batal`, `agen.opsi`, `agen.riwayat`), selain itu ditolak. Gateway juga
-  menyaring, tetapi mesin tidak bergantung pada itu. Pesan obrolan hanya sampai ke agen yang kamu pasang dan masuki
-  akunnya di komputer ini; terminal jarak jauh tidak ada.
+  (`agen.mulai`, `agen.kirim`, `agen.izin`, `agen.batal`, `agen.opsi`, `agen.riwayat`, `agen.akun`), terminal penuh agen
+  (`terminal.buka`, `terminal.tutup`, dan aliran `tty`-nya), selain itu ditolak. Gateway juga menyaring, tetapi mesin
+  tidak bergantung pada itu. Pesan obrolan hanya sampai ke agen yang kamu pasang dan masuki akunnya di komputer ini.
+  Terminal penuh hanya menjalankan program terminal agen yang terpasang di folder project-nya (bukan shell sendiri),
+  untuk tab pemilik mesin yang sudah masuk; ketikan hanya diterima dari tab yang memegangnya, dan terminal yang 15 menit
+  tidak dibuka ditutup.
 - **Layanan render lokal** hanya mendengarkan di `127.0.0.1`. CORS hanya untuk alamat HypeFrame Web, dengan izin akses
   jaringan lokal dari Chrome. Setiap render butuh tiket bertanda tangan (HMAC-SHA256) dengan kunci acak yang dibuat
   setiap mesin menyala; kunci itu hanya diberikan lewat gateway ke tab yang masuk dengan akun pemilik mesin.

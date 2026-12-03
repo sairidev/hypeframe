@@ -61,6 +61,11 @@ export class Connection extends EventEmitter {
     this.send({ ...body, t: 'kabar', jenis: kind });
   }
 
+  /** Terminal output to one web tab (ke = the `dari` of the tab that opened the terminal). */
+  tty(ke: string, body: Record<string, unknown>) {
+    this.send({ ...body, t: 'tty', ke });
+  }
+
   private nextReq = 1;
   private waiting = new Map<string, { ok: (v: Record<string, unknown>) => void; timer: NodeJS.Timeout }>();
   /**
@@ -132,6 +137,9 @@ export class Connection extends EventEmitter {
         if (ws === this.ws) this.send({ t: 'balas', ke: m.dari, id: m.id, ...result });
       } else if (m.t === 'jawab') {
         this.answer(m);
+      } else if (m.t === 'tty') {
+        // typing / size for a full terminal (the gateway set dari to the sending tab)
+        this.emit('tty', m);
       }
     });
     ws.on('error', () => undefined);

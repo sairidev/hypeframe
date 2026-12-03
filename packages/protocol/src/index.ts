@@ -11,8 +11,9 @@ export const PROTOCOL_VERSION = 1;
 
 /** Command kinds the engine accepts. The gateway filters too; the engine never relies on that. agen.* = chat with
  *  an agent on this engine (engine 0.4.0+); agen.opsi (model/mode) and agen.riwayat (saved history) since 0.5.0;
- *  agen.akun (sign in/out, OpenCode's own API) since 0.9.0. */
-export const ALLOWED_KINDS = ['status', 'kunci', 'agen.mulai', 'agen.kirim', 'agen.izin', 'agen.batal', 'agen.opsi', 'agen.riwayat', 'agen.akun', 'render.relai'] as const;
+ *  agen.akun (sign in/out, OpenCode's own API) since 0.9.0; terminal.buka / terminal.tutup (an agent's full
+ *  terminal, see TtyIn/TtyOut) since 0.9.3. */
+export const ALLOWED_KINDS = ['status', 'kunci', 'agen.mulai', 'agen.kirim', 'agen.izin', 'agen.batal', 'agen.opsi', 'agen.riwayat', 'agen.akun', 'terminal.buka', 'terminal.tutup', 'render.relai'] as const;
 /** render.relai (0.8.0, sent by the gateway itself): render a job uploaded on another device; see render/relay.ts. */
 export type CommandKind = (typeof ALLOWED_KINDS)[number];
 
@@ -31,6 +32,26 @@ export interface AgentReady {
   siap: boolean;
   /** OpenCode with the user's own API (engine 0.9.0): the API's host */
   api?: string;
+  /** its full terminal can be opened from the web (engine 0.9.3) */
+  terminal?: boolean;
+}
+
+/** Terminal stream, web -> engine (the gateway adds dari, the tab's key): typing, a new size, or "still watching". */
+export interface TtyIn {
+  t: 'tty';
+  dari: string;
+  id: string;
+  data?: string;
+  ukuran?: [number, number];
+  hidup?: boolean;
+}
+/** Terminal stream, engine -> one tab: output, or the end (selesai = exit code, null when unknown). */
+export interface TtyOut {
+  t: 'tty';
+  ke: string;
+  id: string;
+  data?: string;
+  selesai?: number | null;
 }
 
 export interface Capabilities {
@@ -42,6 +63,8 @@ export interface Capabilities {
   renderGalat?: string;
   /** engine 0.9.2: the command that helps ('hypeframe chromium' | 'hypeframe doctor'), shown on the web to copy */
   renderSaran?: string;
+  /** engine 0.9.3: this engine can run an agent's full terminal (a pseudo terminal is available) */
+  terminal?: boolean;
   agen?: AgentReady[];
 }
 

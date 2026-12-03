@@ -27,6 +27,7 @@ import { bytes, seconds, table } from '../../util/format.js';
 import { openOnPhone, openUrl, PAIRING_LINK } from '../../util/open.js';
 import { isAndroid } from '../../util/which.js';
 import { linuxChromiumReady, watchOpenRequests } from '../../agent/linux.js';
+import { ptySupported } from '../../agent/terminal.js';
 import type { Args } from '../args.js';
 
 /** A message in one line, at most 80 characters, for the terminal. */
@@ -64,6 +65,10 @@ export function logAgentEvent(e: AgentEvent) {
       return log.warn(t('agentLog.stopped', { agent: a, code: String(e.code) }));
     case 'account':
       return log.info(t('agentLog.account', { agent: a }));
+    case 'terminal':
+      return log.info(t('agentLog.terminal', { agent: a }));
+    case 'terminalClosed':
+      return log.detail(t('agentLog.terminalClosed', { agent: e.agent }));
   }
 }
 
@@ -118,7 +123,7 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
   let conn: Connection | null = null;
   let servicePort = 0;
   const agents = createAgentService({
-    conn: { news: (k, b) => conn?.news(k, b), request: (ke, kind, body, ms) => conn?.request(ke, kind, body, ms) ?? Promise.resolve({ ok: false, error: 'terputus' }) },
+    conn: { news: (k, b) => conn?.news(k, b), request: (ke, kind, body, ms) => conn?.request(ke, kind, body, ms) ?? Promise.resolve({ ok: false, error: 'terputus' }), tty: (ke, b) => conn?.tty(ke, b) },
     port: () => servicePort,
     bridge: bridgeLaunch(),
     onToolError: (e) => log.warn(t(e === 'tab' ? 'agent.toolNoTab' : 'agent.toolNoAnswer')),
@@ -132,7 +137,7 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
     });
 
   // the local render service (127.0.0.1) starts first so its port goes into the hello; Chrome is prepared after
-  const capabilities: Capabilities = { render: false, chrome: null, transparan: false, agen: agents.capabilities() };
+  const capabilities: Capabilities = { render: false, chrome: null, transparan: false, agen: agents.capabilities(), terminal: ptySupported() };
   const key = crypto.randomBytes(32).toString('base64url');
   const cache = cacheDir();
   const page = createPage({ web: s.web, cacheDir: cache });
@@ -192,6 +197,8 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
   });
   const engineConn = new Connection({ gateway: s.gateway, token: account.token, info: { versi: VERSION, os: osName(), nama: s.name, kemampuan: capabilities, portLokal: service.port }, handler });
   conn = engineConn;
+  // typing and sizes for full terminals (only the tab that has the terminal is listened to)
+  engineConn.on('tty', (m: Record<string, unknown>) => agents.tty(String(m.dari ?? ''), m));
   // agents installed, signed in or out from another terminal (or from the web) show up on the web within seconds; a
   // running agent whose account changed is restarted, so the next chat uses the new account
   setInterval(() => {

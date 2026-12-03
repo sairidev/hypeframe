@@ -24,6 +24,9 @@
 //   FAKE_LOGOUT  "1": advertises auth.logout (ACP v1) and answers `logout` by writing the file FAKE_LOGOUT_FILE
 //   FAKE_MCP_AT_NEW  file: like OpenCode, connects to the MCP server during session/new (initialize + tools/list)
 //                    and writes the tool names it got there, before answering
+//   HYPEFRAME_TUI  "1" (set by the engine's full terminal, 0.9.3): act as a terminal program instead of ACP: print
+//                  "TUI siap <cols>x<rows> tty=<0|1> alat=<ada|tidak>", echo each line as "dapat: <line>", print
+//                  "ukuran <cols>x<rows>" on resize, exit 3 on the line "keluar"
 // The prompt result carries _hasil so tests can see what the client answered, and _pid (which process answered).
 // initialize answers _cwd (the working folder the process was started in).
 import { spawn } from 'node:child_process';
@@ -35,6 +38,20 @@ const waitOpened = async () => {
   for (const end = Date.now() + 5000; Date.now() < end; await new Promise((ok) => setTimeout(ok, 50))) if (fs.existsSync(process.env.FAKE_OPENED)) return true;
   return false;
 };
+if (process.env.HYPEFRAME_TUI === '1') {
+  // asked from the terminal each time (Windows does not always announce a new size to a program reading lines)
+  const size = () => {
+    const [c, r] = process.stdout.getWindowSize?.() ?? [process.stdout.columns ?? 0, process.stdout.rows ?? 0];
+    return `${c}x${r}`;
+  };
+  process.stdout.write(`TUI siap ${size()} tty=${process.stdout.isTTY ? 1 : 0} alat=${process.env.HF_MCP_URL ? 'ada' : 'tidak'}\r\n`);
+  process.stdout.on('resize', () => process.stdout.write(`ukuran ${size()}\r\n`));
+  readline.createInterface({ input: process.stdin }).on('line', (l) => {
+    if (l.trim() === 'keluar') process.exit(3);
+    process.stdout.write(`dapat: ${l.trim()} ${size()}\r\n`);
+  });
+  await new Promise(() => undefined);
+}
 if (process.argv.includes('--masuk')) {
   fs.appendFileSync(process.env.FAKE_OPEN_FILE, `${process.env.FAKE_LINK}\n`);
   process.exit((await waitOpened()) ? 0 : 1);

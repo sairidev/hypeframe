@@ -3,6 +3,24 @@
 All notable changes to the `hypeframe` npm package. Versions follow [semver](https://semver.org); before 1.0 a minor
 version may change commands.
 
+## 0.9.3 — 2026-12-04
+
+### Added
+
+- Full terminal of an agent, opened from HypeFrame Web (Asisten > the terminal button, or ⋯ > Terminal penuh): the
+  agent's own terminal program runs on this device and is shown in the web tab, so every command, setting, model and
+  mode of the agent works there. OpenCode runs its own TUI, Codex the official Codex CLI (downloaded once from its
+  GitHub release, sha256 checked, or your own `codex`), Antigravity its `agy` CLI (inside the Linux mini on Android,
+  or when it is installed on the computer). The agent keeps the HypeFrame tools of the tab that opened it.
+  Opening it again from another tab or after a reload takes it over with the recent screen; a terminal nobody looks
+  at for 15 minutes is closed. Uses Bun's pseudo terminal in the installed program (Windows, macOS, Linux) and
+  util-linux `script` with Node on Linux and Android.
+
+### Changed
+
+- The instructions for agents describe one scene engine: every scene is one HTML page with `window.seek(t)`, with
+  GSAP, three.js, Lottie, PixiJS and `HF.shader` built in.
+
 ## 0.9.2 — 2026-12-03
 
 ### Fixed
