@@ -46,7 +46,8 @@ export function agentSpawn(agent: InstalledAgent, env: Record<string, string> = 
   const all = [...agent.launch.args, ...extraArgs];
   // `pty`: a terminal for programs that only ask in a terminal (Antigravity's login), with pipes on our side: util-linux
   // `script` (in every Ubuntu/Debian, so always in the Linux mini) gives the program a terminal 400 columns wide, so a
-  // long sign-in link is never broken into lines. Windows has no such tool: pipes as they are.
+  // long sign-in link is never broken into lines. Windows has no such tool, and macOS's BSD `script` needs a real
+  // terminal on its own input (it stalls on a pipe, seen in CI): pipes as they are there.
   const inTerminal = (cmd: string) => `stty cols 400 rows 50 2>/dev/null; exec ${[cmd, ...all].map(shQuote).join(' ')}`;
   if (agent.launch.linux) {
     const [cmd, args] = opts.pty ? linuxCommand('/usr/bin/script', ['-qfec', inTerminal(agent.launch.cmd), '/dev/null'], { ...agent.launch.env, ...env }) : linuxCommand(agent.launch.cmd, all, { ...agent.launch.env, ...env });
@@ -54,7 +55,6 @@ export function agentSpawn(agent: InstalledAgent, env: Record<string, string> = 
   }
   const childEnv = { ...process.env, ...agent.launch.env, ...env };
   if (opts.pty && process.platform === 'linux' && onPath('script')) return ['script', ['-qfec', inTerminal(agent.launch.cmd), '/dev/null'], childEnv];
-  if (opts.pty && process.platform === 'darwin') return ['script', ['-q', '/dev/null', agent.launch.cmd, ...all], childEnv];
   return [agent.launch.cmd, all, childEnv];
 }
 
