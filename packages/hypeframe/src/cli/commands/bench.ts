@@ -70,6 +70,8 @@ export async function bench(args: Args) {
       await checkChrome(chrome, { gpu: s.gpu });
     } catch (e) {
       log.error(errorText(e).split('\n')[0].slice(0, 480));
+      // what Chrome itself logged when started on its own (Android: checkChrome), line by line
+      for (const l of (e as { chromeLog?: string[] }).chromeLog ?? []) log.detail(`Chrome: ${l}`);
       if (!linuxChromiumReady()) log.detail(t('doctor.tryChromiumMini'));
       return;
     }

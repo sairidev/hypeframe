@@ -4,6 +4,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { Browser, detectBrowserPlatform, getInstalledBrowsers, install, resolveBuildId } from '@puppeteer/browsers';
 import puppeteer from 'puppeteer-core';
@@ -114,35 +115,48 @@ export function errorText(e: unknown): string {
   return String(e);
 }
 
-/** The last lines Chrome wrote when it logged no ERROR/FATAL line (proot or the dynamic linker complaining, say). */
-function lastLines(log: string, n = 2): string {
+/**
+ * Lines every headless Chromium in a container logs and that never explain a failure (no udev, no D-Bus, no sound,
+ * no fonts config): left out, so the lines shown are the ones that say something (photo 2026-12-04 13:43 showed
+ * only "Failed to initialize a udev monitor" / "Failed to connect to the bus").
+ */
+const CHROME_NOISE = /udev|connect to the bus|D-?Bus|org\.freedesktop|Fontconfig|ALSA|PulseAudio|pulse|bluez|Floss|power_save|upower|inotify|Gtk|libva|vaInitialize|xdg-settings|mpris/i;
+
+/** Chrome's own log lines worth showing: without the [pid:tid:time:LEVEL:file] prefix and the noise above, last `n`. */
+export function chromeLines(log: string, n = 4): string[] {
   return log
     .split('\n')
     .map((l) => l.replace(/^\[[^\]]*\]\s*/, '').trim())
-    .filter(Boolean)
+    .filter((l) => l && !CHROME_NOISE.test(l))
     .slice(-n)
-    .map((l) => l.slice(0, 160))
-    .join(' / ');
+    .map((l) => l.slice(0, 200));
 }
 
-/**
- * Start Chrome once on its own, without the DevTools link puppeteer uses, and ask it to print a tiny page: whether
- * Chrome can open a page at all on this device, and the lines it logged when it cannot. Used when every way to start
- * it for HypeFrame failed (Android), so the error says why Chrome quit instead of only "Target closed".
- */
-export function chromeSelfCheck(chrome: string, args: string[], timeoutMs = 60_000): Promise<string> {
+/** What one start of Chrome on its own did: whether it printed the page, how it ended, what it said. */
+export interface ChromeAlone {
+  page: boolean;
+  end: string;
+  /** its first stdout line when that is not the page (e.g. "Opening in existing browser session.") */
+  said: string;
+  lines: string[];
+}
+
+function runChromeAlone(chrome: string, args: string[], timeoutMs: number): Promise<ChromeAlone> {
+  // a profile of its own, like puppeteer's: another Chromium (or a stale lock) never takes the start over
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-chrome-cek-'));
   return new Promise((done) => {
     let out = '';
     let err = '';
     let finished = false;
     let p: ChildProcess;
-    const finish = (why: string) => {
+    const finish = (end: string) => {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
-      if (out.includes('hf-siap')) return done('Chrome opens a page on its own; the link to it drops');
-      const hint = chromeLogHint(err) || lastLines(err);
-      done(`Chrome alone: ${why}${hint ? `: ${hint}` : ''}`);
+      fs.rm(profile, { recursive: true, force: true, maxRetries: 3 }, () => undefined);
+      const page = out.includes('hf-siap');
+      const said = page ? '' : (out.split('\n').map((l) => l.trim()).find(Boolean) ?? '').slice(0, 160);
+      done({ page, end, said, lines: chromeLines(err) });
     };
     const timer = setTimeout(() => {
       try {
@@ -153,7 +167,7 @@ export function chromeSelfCheck(chrome: string, args: string[], timeoutMs = 60_0
       finish(`no answer in ${Math.round(timeoutMs / 1000)} s`);
     }, timeoutMs);
     try {
-      p = spawn(chrome, [...args, '--headless=new', '--enable-logging=stderr', '--dump-dom', 'data:text/html,<p>hf-siap</p>'], {
+      p = spawn(chrome, [...args, `--user-data-dir=${profile}`, '--headless=new', '--enable-logging=stderr', '--dump-dom', 'data:text/html,<p>hf-siap</p>'], {
         stdio: ['ignore', 'pipe', 'pipe'],
         // its own group: the wrapper's proot and Chromium's helpers stop with it
         detached: process.platform !== 'win32',
@@ -164,10 +178,26 @@ export function chromeSelfCheck(chrome: string, args: string[], timeoutMs = 60_0
       return;
     }
     p.stdout?.on('data', (d) => (out = (out + d).slice(-4000)));
-    p.stderr?.on('data', (d) => (err = (err + d).slice(-16000)));
+    p.stderr?.on('data', (d) => (err = (err + d).slice(-32000)));
     p.on('error', (e) => finish(`could not start (${errorText(e)})`));
     p.on('close', (code, signal) => finish(`exit ${signal ?? code}`));
   });
+}
+
+const describeAlone = (a: ChromeAlone) =>
+  a.page ? 'opens a page' : `${a.end}, no page${a.said ? ` (says "${a.said}")` : ''}${a.lines.length ? `: ${a.lines.slice(-2).join(' / ')}` : ''}`;
+
+/**
+ * Start Chrome on its own, without the DevTools link puppeteer uses, and ask it to print a tiny page: whether Chrome
+ * can open a page at all on this device, and what it logged when it cannot; when it cannot, once more in one process
+ * without the GPU. Used when every way to start it for HypeFrame failed (Android), so the error says why Chrome quit
+ * instead of only "Target closed". `lines`: the log lines of the first start, for the terminal.
+ */
+export async function chromeSelfCheck(chrome: string, args: string[], timeoutMs = 60_000): Promise<{ summary: string; lines: string[] }> {
+  const a = await runChromeAlone(chrome, args, timeoutMs);
+  if (a.page) return { summary: 'Chrome opens a page on its own; the link to it drops', lines: a.lines };
+  const b = await runChromeAlone(chrome, [...args, '--single-process', '--no-zygote', '--disable-gpu'], timeoutMs);
+  return { summary: `Chrome alone: ${describeAlone(a)} · one process: ${describeAlone(b)}`, lines: [...a.said ? [a.said] : [], ...a.lines] };
 }
 
 /**
@@ -289,9 +319,12 @@ export async function checkChrome(chrome: string, { gpu = false, android = isAnd
     return await probeChrome(async (cara) => ({ ...(await checkOnce(chrome, gpu, android ? [...ANDROID_ARGS, ...cara.args] : [], cara.pipe)), extra: [...cara.args, ...(cara.pipe ? ['pipe'] : [])] }), android);
   } catch (e) {
     if (!android) throw e;
-    // every way failed on this phone: what Chrome says when started on its own goes first (the web shows 300 letters)
-    const own = await selfCheck(chrome, ['--no-first-run', '--disable-extensions', ...(gpu ? [] : softwareGpuArgs), ...ANDROID_ARGS]).catch(() => '');
-    throw new Error(own ? `${own} · ${errorText(e)}` : errorText(e));
+    // every way failed on this phone: what Chrome says when started on its own goes first (the web shows 300 letters),
+    // its log lines go with the error for the terminal (doctor, render speed test)
+    const own = await selfCheck(chrome, ['--no-first-run', '--disable-extensions', ...(gpu ? [] : softwareGpuArgs), ...ANDROID_ARGS]).catch(() => null);
+    const err = new Error(own ? `${own.summary} · ${errorText(e)}` : errorText(e)) as Error & { chromeLog?: string[] };
+    if (own?.lines.length) err.chromeLog = own.lines;
+    throw err;
   }
 }
 

@@ -3,6 +3,15 @@
 All notable changes to the `hypeframe` npm package. Versions follow [semver](https://semver.org); before 1.0 a minor
 version may change commands.
 
+## 0.9.5 — 2026-12-04
+
+### Fixed
+
+- Android: Chromium's own check (when every way to start it fails) showed only the lines every container logs
+  ("Failed to initialize a udev monitor", "Failed to connect to the bus"). Those are left out now; it shows what
+  Chromium printed instead of the page and its other log lines (`hypeframe doctor` and the render speed test list
+  them line by line), starts with a profile folder of its own, and tries once more in one process without the GPU.
+
 ## 0.9.4 — 2026-12-04
 
 ### Fixed

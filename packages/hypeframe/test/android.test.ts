@@ -158,22 +158,37 @@ fs.writeFileSync(
 if (mode === 'siap') { const u = process.argv.find((a) => a.startsWith('data:text/html,')); process.stdout.write('<html><head></head><body>' + u.slice(15) + '</body></html>\\n'); }
 else if (mode === 'gpu') { process.stderr.write('[1:2:1204/105850.1:INFO:x.cc(1)] mulai\\n[1:2:1204/105850.2:FATAL:gpu_data_manager_impl_private.cc(415)] GPU process isn\\'t usable. Goodbye.\\n'); process.exit(133); }
 else if (mode === 'diam') { setInterval(() => {}, 1000); }
-else { process.stderr.write('proot warning: something odd\\nerror while loading shared libraries: libfoo.so\\n'); process.exit(127); }
+else if (mode === 'profil') { const p = process.argv.find((a) => a.startsWith('--user-data-dir=')); require('fs').writeFileSync(p.slice(16) + '/jejak', '1'); process.stderr.write('profil=' + p.slice(16) + '\\n'); process.exit(1); }
+else { process.stdout.write('Opening in existing browser session.\\n'); process.stderr.write('[1:2:1204/134327.1:ERROR:udev_watcher.cc(52)] Failed to initialize a udev monitor.\\nproot warning: something odd\\nerror while loading shared libraries: libfoo.so\\n[1:2:1204/134327.2:ERROR:bus.cc(407)] Failed to connect to the bus: Could not parse server address\\n'); process.exit(0); }
 `,
 );
 
 test('Chrome started on its own tells whether it opens a page at all, and what it logged when it quits', async () => {
   const { chromeSelfCheck } = await import('../src/render/chrome.js');
-  assert.equal(await chromeSelfCheck(process.execPath, [FAKE_CHROME, 'siap']), 'Chrome opens a page on its own; the link to it drops');
+  assert.equal((await chromeSelfCheck(process.execPath, [FAKE_CHROME, 'siap'])).summary, 'Chrome opens a page on its own; the link to it drops');
   const gpu = await chromeSelfCheck(process.execPath, [FAKE_CHROME, 'gpu']);
-  assert.match(gpu, /^Chrome alone: exit 133: GPU process isn't usable\. Goodbye\.$/);
-  // no ERROR/FATAL line: its last lines
-  assert.match(await chromeSelfCheck(process.execPath, [FAKE_CHROME, 'lain']), /^Chrome alone: exit 127: proot warning: something odd \/ error while loading shared libraries: libfoo\.so$/);
-  // hangs: stopped after the time limit
+  // the first start, then once more in one process without the GPU
+  assert.match(gpu.summary, /^Chrome alone: exit 133, no page: mulai \/ GPU process isn't usable\. Goodbye\. · one process: exit 133, no page/);
+  assert.deepEqual(gpu.lines, ['mulai', "GPU process isn't usable. Goodbye."]);
+  // container noise (udev, D-Bus) is left out; what it printed instead of the page is shown
+  const lain = await chromeSelfCheck(process.execPath, [FAKE_CHROME, 'lain']);
+  assert.match(lain.summary, /^Chrome alone: exit 0, no page \(says "Opening in existing browser session\."\): proot warning: something odd \/ error while loading shared libraries: libfoo\.so · /);
+  assert.ok(!lain.summary.includes('udev') && !lain.summary.includes('bus'));
+  assert.equal(lain.lines[0], 'Opening in existing browser session.');
+  // hangs: stopped after the time limit (both starts)
   const t0 = Date.now();
-  assert.match(await chromeSelfCheck(process.execPath, [FAKE_CHROME, 'diam'], 1500), /^Chrome alone: no answer in 2 s/);
-  assert.ok(Date.now() - t0 < 10_000);
-  assert.match(await chromeSelfCheck(path.join(DIR, 'tidak-ada-chrome'), []), /^Chrome alone: could not start/);
+  assert.match((await chromeSelfCheck(process.execPath, [FAKE_CHROME, 'diam'], 1500)).summary, /^Chrome alone: no answer in 2 s, no page · one process: no answer in 2 s/);
+  assert.ok(Date.now() - t0 < 15_000);
+  assert.match((await chromeSelfCheck(path.join(DIR, 'tidak-ada-chrome'), [])).summary, /^Chrome alone: could not start/);
+});
+
+test('Chrome on its own gets a profile folder of its own (a stale lock or another Chromium cannot take the start over), removed afterwards', async () => {
+  const { chromeSelfCheck } = await import('../src/render/chrome.js');
+  const r = await chromeSelfCheck(process.execPath, [FAKE_CHROME, 'profil']);
+  const dir = /profil=(\S+)/.exec(r.summary)?.[1] ?? '';
+  assert.ok(dir.includes('hf-chrome-cek-'), r.summary);
+  await new Promise((ok) => setTimeout(ok, 300));
+  assert.equal(fs.existsSync(dir), false);
 });
 
 test('Android: when every way fails, what Chrome says on its own comes first in the error (the web shows 300 letters)', async () => {
@@ -182,15 +197,16 @@ test('Android: when every way fails, what Chrome says on its own comes first in 
   await assert.rejects(
     checkChrome(path.join(DIR, 'tidak-ada-chrome'), {
       android: true,
-      selfCheck: async (_c, args) => (asked.push(args), "Chrome alone: exit 133: GPU process isn't usable. Goodbye."),
+      selfCheck: async (_c, args) => (asked.push(args), { summary: "Chrome alone: exit 133, no page: GPU process isn't usable. Goodbye.", lines: ['a', 'b'] }),
     }),
-    (e: Error) => e.message.startsWith("Chrome alone: exit 133: GPU process isn't usable. Goodbye. · "),
+    // the log lines ride along for the terminal
+    (e: Error & { chromeLog?: string[] }) => e.message.startsWith("Chrome alone: exit 133, no page: GPU process isn't usable. Goodbye. · ") && e.chromeLog?.join() === 'a,b',
   );
   assert.equal(asked.length, 1);
   assert.ok(asked[0].includes('--no-sandbox'));
   // elsewhere: no extra start, the error as it is
   await assert.rejects(
-    checkChrome(path.join(DIR, 'tidak-ada-chrome'), { android: false, selfCheck: async () => (asked.push([]), 'x') }),
+    checkChrome(path.join(DIR, 'tidak-ada-chrome'), { android: false, selfCheck: async () => (asked.push([]), { summary: 'x', lines: [] }) }),
     (e: Error) => !e.message.startsWith('x'),
   );
   assert.equal(asked.length, 1);

@@ -82,6 +82,7 @@ export async function doctor(args: Args): Promise<Check[]> {
     } catch (e) {
       // (with what Chrome logged itself, see checkChrome: the line that says why)
       show({ label: 'Chrome', result: 'error', detail: errorText(e).split('\n')[0].slice(0, 480) });
+      for (const l of (e as { chromeLog?: string[] }).chromeLog ?? []) console.log(`      ${color.muted(l)}`);
       // Android, Termux's own Chromium failing: the Linux mini one is the way out
       if (isAndroid() && !linuxChromiumReady()) show({ label: 'Chromium', result: 'warn', detail: t('doctor.tryChromiumMini') });
     }
