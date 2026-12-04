@@ -7,7 +7,7 @@ import { FFMPEG_PINNED, findFfmpeg } from '../../render/ffmpeg.js';
 import { isStandalone, runtimeLabel } from '../../util/runtime.js';
 import { cacheDir, dataDir } from '../../config/paths.js';
 import { resolveSettings } from '../../config/settings.js';
-import { cachedChrome, checkChrome, findChrome } from '../../render/chrome.js';
+import { cachedChrome, checkChrome, errorText, findChrome } from '../../render/chrome.js';
 import { linuxChromiumReady } from '../../agent/linux.js';
 import { isAndroid } from '../../util/which.js';
 import { t } from '../../ui/locale.js';
@@ -81,7 +81,7 @@ export async function doctor(args: Args): Promise<Check[]> {
       show({ label: t('doctor.alpha'), result: info.transparent ? 'ok' : 'warn', detail: info.transparent ? t('doctor.yes') : t('doctor.alphaNo') });
     } catch (e) {
       // (with what Chrome logged itself, see checkChrome: the line that says why)
-      show({ label: 'Chrome', result: 'error', detail: String((e as Error).message).split('\n')[0].slice(0, 280) });
+      show({ label: 'Chrome', result: 'error', detail: errorText(e).split('\n')[0].slice(0, 480) });
       // Android, Termux's own Chromium failing: the Linux mini one is the way out
       if (isAndroid() && !linuxChromiumReady()) show({ label: 'Chromium', result: 'warn', detail: t('doctor.tryChromiumMini') });
     }

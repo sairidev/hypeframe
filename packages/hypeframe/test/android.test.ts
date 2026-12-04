@@ -122,10 +122,78 @@ test('a render that cannot start tells the web why, and the command that fixes i
   // Android without the Linux mini Chromium: the way out is hypeframe chromium
   const a = renderHelp(panjang, { android: true, miniReady: false });
   assert.equal(a.renderSaran, 'hypeframe chromium');
-  assert.ok(a.renderGalat.startsWith('socket hang up') && a.renderGalat.length <= 240);
+  assert.ok(a.renderGalat.startsWith('socket hang up') && a.renderGalat.length <= 300);
   // Android with it already: check the phone with hypeframe doctor; elsewhere too
   assert.equal(renderHelp('x', { android: true, miniReady: true }).renderSaran, 'hypeframe doctor');
   assert.equal(renderHelp('x', { android: false, miniReady: false }).renderSaran, 'hypeframe doctor');
+});
+
+test('a failed DevTools socket (an ErrorEvent, not an Error) is reported by its message, never "[object Object]" (photo 2026-12-04)', async () => {
+  const { errorText, probeChrome } = await import('../src/render/chrome.js');
+  const errorEvent = { type: 'error', message: 'socket hang up', error: new Error('socket hang up') };
+  assert.equal(errorText(errorEvent), 'socket hang up');
+  assert.equal(errorText({ type: 'error', error: new Error('ECONNRESET') }), 'ECONNRESET');
+  assert.equal(errorText('teks'), 'teks');
+  await assert.rejects(
+    probeChrome(async (cara) => {
+      if (cara.pipe) throw new Error('Protocol error (Target.setDiscoverTargets): Target closed');
+      throw errorEvent;
+    }, true),
+    (e: Error) => e instanceof Error && !e.message.includes('[object Object]') && e.message.includes('socket hang up') && e.message.includes('Target closed'),
+  );
+  // one reason only, from a non-Error: still an Error with that message
+  await assert.rejects(
+    probeChrome(async () => {
+      throw errorEvent;
+    }, true),
+    (e: Error) => e instanceof Error && e.message === 'socket hang up',
+  );
+});
+
+// a stand-in for Chrome started on its own: node runs this with Chrome's arguments after the mode
+const FAKE_CHROME = path.join(DIR, 'chrome-palsu.cjs');
+fs.writeFileSync(
+  FAKE_CHROME,
+  `const mode = process.argv[2];
+if (mode === 'siap') { const u = process.argv.find((a) => a.startsWith('data:text/html,')); process.stdout.write('<html><head></head><body>' + u.slice(15) + '</body></html>\\n'); }
+else if (mode === 'gpu') { process.stderr.write('[1:2:1204/105850.1:INFO:x.cc(1)] mulai\\n[1:2:1204/105850.2:FATAL:gpu_data_manager_impl_private.cc(415)] GPU process isn\\'t usable. Goodbye.\\n'); process.exit(133); }
+else if (mode === 'diam') { setInterval(() => {}, 1000); }
+else { process.stderr.write('proot warning: something odd\\nerror while loading shared libraries: libfoo.so\\n'); process.exit(127); }
+`,
+);
+
+test('Chrome started on its own tells whether it opens a page at all, and what it logged when it quits', async () => {
+  const { chromeSelfCheck } = await import('../src/render/chrome.js');
+  assert.equal(await chromeSelfCheck(process.execPath, [FAKE_CHROME, 'siap']), 'Chrome opens a page on its own; the link to it drops');
+  const gpu = await chromeSelfCheck(process.execPath, [FAKE_CHROME, 'gpu']);
+  assert.match(gpu, /^Chrome alone: exit 133: GPU process isn't usable\. Goodbye\.$/);
+  // no ERROR/FATAL line: its last lines
+  assert.match(await chromeSelfCheck(process.execPath, [FAKE_CHROME, 'lain']), /^Chrome alone: exit 127: proot warning: something odd \/ error while loading shared libraries: libfoo\.so$/);
+  // hangs: stopped after the time limit
+  const t0 = Date.now();
+  assert.match(await chromeSelfCheck(process.execPath, [FAKE_CHROME, 'diam'], 1500), /^Chrome alone: no answer in 2 s/);
+  assert.ok(Date.now() - t0 < 10_000);
+  assert.match(await chromeSelfCheck(path.join(DIR, 'tidak-ada-chrome'), []), /^Chrome alone: could not start/);
+});
+
+test('Android: when every way fails, what Chrome says on its own comes first in the error (the web shows 300 letters)', async () => {
+  const { checkChrome } = await import('../src/render/chrome.js');
+  const asked: string[][] = [];
+  await assert.rejects(
+    checkChrome(path.join(DIR, 'tidak-ada-chrome'), {
+      android: true,
+      selfCheck: async (_c, args) => (asked.push(args), "Chrome alone: exit 133: GPU process isn't usable. Goodbye."),
+    }),
+    (e: Error) => e.message.startsWith("Chrome alone: exit 133: GPU process isn't usable. Goodbye. · "),
+  );
+  assert.equal(asked.length, 1);
+  assert.ok(asked[0].includes('--no-sandbox'));
+  // elsewhere: no extra start, the error as it is
+  await assert.rejects(
+    checkChrome(path.join(DIR, 'tidak-ada-chrome'), { android: false, selfCheck: async () => (asked.push([]), 'x') }),
+    (e: Error) => !e.message.startsWith('x'),
+  );
+  assert.equal(asked.length, 1);
 });
 
 test("a Chrome failure carries what Chrome itself logged (its error line, without the log prefix)", async () => {

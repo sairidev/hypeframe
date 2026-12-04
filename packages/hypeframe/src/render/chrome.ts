@@ -1,5 +1,6 @@
 // Chrome for rendering: use an installed Chrome/Edge; when there is none, download Chrome for Testing (stable) once
 // into the engine cache. On Android (Termux) there is no download: Chromium comes from pkg (the installer sets it up).
+import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -36,6 +37,9 @@ export const ANDROID_FALLBACKS: readonly CaraChrome[] = [
   { args: ['--single-process', '--no-zygote'], pipe: true },
   { args: ['--enable-features=NetworkServiceInProcess2'], pipe: false },
   { args: ['--single-process', '--no-zygote'], pipe: false },
+  // last: no GPU process and no software GPU at all (Chromium in the Linux mini can quit with "GPU process isn't
+  // usable" when SwiftShader cannot start under proot); WebGL scenes then have no GPU, plain pages still render
+  { args: ['--disable-gpu', '--disable-software-rasterizer', '--in-process-gpu'], pipe: true },
 ];
 const flagsFile = () => path.join(dataDir(), 'chrome-flags.json');
 const sameCara = (a: CaraChrome, b: CaraChrome) => a.pipe === b.pipe && a.args.length === b.args.length && a.args.every((x, i) => x === b.args[i]);
@@ -85,9 +89,85 @@ export async function probeChrome<T>(attempt: (cara: CaraChrome) => Promise<T>, 
       errors.push(e);
     }
   }
-  const reasons = [...new Set(errors.map((e) => (e instanceof Error ? e.message : String(e))))];
-  if (reasons.length === 1) throw errors[0];
+  const reasons = [...new Set(errors.map(errorText))];
+  if (reasons.length === 1 && errors[0] instanceof Error) throw errors[0];
   throw new Error(reasons.slice(0, 4).join(' / '));
+}
+
+/**
+ * The text of anything thrown. puppeteer rejects a failed DevTools WebSocket with the socket's ErrorEvent, which is
+ * not an Error: String() of it printed "[object Object]" (photo 2026-12-04); its message (or its error's) says why.
+ */
+export function errorText(e: unknown): string {
+  if (e instanceof Error) return e.message;
+  if (e && typeof e === 'object') {
+    const o = e as { message?: unknown; error?: { message?: unknown }; type?: unknown };
+    if (typeof o.message === 'string' && o.message) return o.message;
+    if (typeof o.error?.message === 'string' && o.error.message) return o.error.message;
+    if (typeof o.type === 'string') return o.type;
+    try {
+      return JSON.stringify(e).slice(0, 200);
+    } catch {
+      // fall through
+    }
+  }
+  return String(e);
+}
+
+/** The last lines Chrome wrote when it logged no ERROR/FATAL line (proot or the dynamic linker complaining, say). */
+function lastLines(log: string, n = 2): string {
+  return log
+    .split('\n')
+    .map((l) => l.replace(/^\[[^\]]*\]\s*/, '').trim())
+    .filter(Boolean)
+    .slice(-n)
+    .map((l) => l.slice(0, 160))
+    .join(' / ');
+}
+
+/**
+ * Start Chrome once on its own, without the DevTools link puppeteer uses, and ask it to print a tiny page: whether
+ * Chrome can open a page at all on this device, and the lines it logged when it cannot. Used when every way to start
+ * it for HypeFrame failed (Android), so the error says why Chrome quit instead of only "Target closed".
+ */
+export function chromeSelfCheck(chrome: string, args: string[], timeoutMs = 60_000): Promise<string> {
+  return new Promise((done) => {
+    let out = '';
+    let err = '';
+    let finished = false;
+    let p: ChildProcess;
+    const finish = (why: string) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      if (out.includes('hf-siap')) return done('Chrome opens a page on its own; the link to it drops');
+      const hint = chromeLogHint(err) || lastLines(err);
+      done(`Chrome alone: ${why}${hint ? `: ${hint}` : ''}`);
+    };
+    const timer = setTimeout(() => {
+      try {
+        if (p?.pid) process.kill(process.platform === 'win32' ? p.pid : -p.pid, 'SIGKILL');
+      } catch {
+        p?.kill('SIGKILL');
+      }
+      finish(`no answer in ${Math.round(timeoutMs / 1000)} s`);
+    }, timeoutMs);
+    try {
+      p = spawn(chrome, [...args, '--headless=new', '--enable-logging=stderr', '--dump-dom', 'data:text/html,<p>hf-siap</p>'], {
+        stdio: ['ignore', 'pipe', 'pipe'],
+        // its own group: the wrapper's proot and Chromium's helpers stop with it
+        detached: process.platform !== 'win32',
+        windowsHide: true,
+      });
+    } catch (e) {
+      finish(`could not start (${errorText(e)})`);
+      return;
+    }
+    p.stdout?.on('data', (d) => (out = (out + d).slice(-4000)));
+    p.stderr?.on('data', (d) => (err = (err + d).slice(-16000)));
+    p.on('error', (e) => finish(`could not start (${errorText(e)})`));
+    p.on('close', (code, signal) => finish(`exit ${signal ?? code}`));
+  });
 }
 
 /**
@@ -96,7 +176,7 @@ export async function probeChrome<T>(attempt: (cara: CaraChrome) => Promise<T>, 
  */
 export function renderHelp(message: string, { android, miniReady }: { android: boolean; miniReady: boolean }): { renderGalat: string; renderSaran: string } {
   return {
-    renderGalat: message.replace(/\s+/g, ' ').trim().slice(0, 240),
+    renderGalat: message.replace(/\s+/g, ' ').trim().slice(0, 300),
     renderSaran: android && !miniReady ? 'hypeframe chromium' : 'hypeframe doctor',
   };
 }
@@ -204,8 +284,15 @@ const TRY_ENCODER = `async (c) => {
  * What this Chrome can do for HypeFrame renders, launched with the same GPU arguments as a render. The motion engine
  * waits forever when handed a transparent clip on a Chrome without VP9 alpha, so the engine must know up front.
  */
-export async function checkChrome(chrome: string, { gpu = false, android = isAndroid() } = {}): Promise<ChromeInfo> {
-  return probeChrome(async (cara) => ({ ...(await checkOnce(chrome, gpu, android ? [...ANDROID_ARGS, ...cara.args] : [], cara.pipe)), extra: [...cara.args, ...(cara.pipe ? ['pipe'] : [])] }), android);
+export async function checkChrome(chrome: string, { gpu = false, android = isAndroid(), selfCheck = chromeSelfCheck } = {}): Promise<ChromeInfo> {
+  try {
+    return await probeChrome(async (cara) => ({ ...(await checkOnce(chrome, gpu, android ? [...ANDROID_ARGS, ...cara.args] : [], cara.pipe)), extra: [...cara.args, ...(cara.pipe ? ['pipe'] : [])] }), android);
+  } catch (e) {
+    if (!android) throw e;
+    // every way failed on this phone: what Chrome says when started on its own goes first (the web shows 300 letters)
+    const own = await selfCheck(chrome, ['--no-first-run', '--disable-extensions', ...(gpu ? [] : softwareGpuArgs), ...ANDROID_ARGS]).catch(() => '');
+    throw new Error(own ? `${own} · ${errorText(e)}` : errorText(e));
+  }
 }
 
 async function checkOnce(chrome: string, gpu: boolean, platformArgs: string[], pipe = false): Promise<ChromeInfo> {
@@ -236,7 +323,7 @@ async function checkOnce(chrome: string, gpu: boolean, platformArgs: string[], p
     };
   } catch (e) {
     const hint = chromeLogHint(log);
-    throw hint ? new Error(`${(e as Error).message} · Chrome: ${hint}`) : e;
+    throw hint ? new Error(`${errorText(e)} · Chrome: ${hint}`) : e;
   } finally {
     await b.close().catch(() => undefined);
     srv.close();

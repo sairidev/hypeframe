@@ -7,7 +7,7 @@ import puppeteer from 'puppeteer-core';
 import { cacheDir } from '../../config/paths.js';
 import { resolveSettings } from '../../config/settings.js';
 import { linuxChromiumReady } from '../../agent/linux.js';
-import { checkChrome, chromePipe, chromePlatformArgs, prepareChrome, softwareGpuArgs } from '../../render/chrome.js';
+import { checkChrome, chromePipe, chromePlatformArgs, errorText, prepareChrome, softwareGpuArgs } from '../../render/chrome.js';
 import { isAndroid } from '../../util/which.js';
 import { t } from '../../ui/locale.js';
 import { log } from '../../ui/log.js';
@@ -69,7 +69,7 @@ export async function bench(args: Args) {
     try {
       await checkChrome(chrome, { gpu: s.gpu });
     } catch (e) {
-      log.error(String((e as Error).message).split('\n')[0].slice(0, 280));
+      log.error(errorText(e).split('\n')[0].slice(0, 480));
       if (!linuxChromiumReady()) log.detail(t('doctor.tryChromiumMini'));
       return;
     }

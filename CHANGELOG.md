@@ -3,6 +3,18 @@
 All notable changes to the `hypeframe` npm package. Versions follow [semver](https://semver.org); before 1.0 a minor
 version may change commands.
 
+## 0.9.4 — 2026-12-04
+
+### Fixed
+
+- Android: when Chromium could not be started, the error showed "[object Object]" for a failed DevTools socket (its
+  ErrorEvent is not an Error). It now shows the socket's own reason.
+- Android: when every way to start Chromium fails, the engine starts Chromium once on its own (no DevTools link) and
+  puts what it said first in the error (in `hypeframe doctor`, the render speed test and HypeFrame Web): whether it
+  can open a page at all, its exit code and the line it logged, e.g. "GPU process isn't usable".
+- Android: one more way to start Chromium, without any GPU process (`--disable-gpu --disable-software-rasterizer
+  --in-process-gpu`), for Chromium in the Linux mini quitting when its software GPU cannot start under proot.
+
 ## 0.9.3 — 2026-12-04
 
 ### Added
