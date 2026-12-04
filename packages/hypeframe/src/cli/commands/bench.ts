@@ -3,9 +3,10 @@
 // estimate of how long a 60-second video takes. Real projects with heavy effects take longer.
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import puppeteer from 'puppeteer-core';
+import puppeteer, { type Browser, type Page } from 'puppeteer-core';
 import { cacheDir } from '../../config/paths.js';
-import { resolveSettings } from '../../config/settings.js';
+import { readSettings, renderHpMode, resolveSettings, saveSettings } from '../../config/settings.js';
+import { chromeHp } from '../../render/chromeHp.js';
 import { linuxChromiumReady } from '../../agent/linux.js';
 import { checkChrome, chromePipe, chromePlatformArgs, errorText, prepareChrome, softwareGpuArgs } from '../../render/chrome.js';
 import { isAndroid } from '../../util/which.js';
@@ -60,7 +61,25 @@ const ENCODE_BENCH = `async (cfg) => {
 
 export async function bench(args: Args) {
   const s = resolveSettings(args.flags);
-  console.log(`\n  ${color.bold(t('bench.title'))} ${color.muted(`(${s.gpu ? t('bench.gpu') : t('bench.cpu')})`)}\n`);
+  // phones: the HypeFrame Web tab makes the videos (nothing to measure here), or the phone's own Chrome (its GPU)
+  const hp = renderHpMode();
+  console.log(`\n  ${color.bold(t('bench.title'))} ${color.muted(`(${s.gpu || hp === 'chrome' ? t('bench.gpu') : t('bench.cpu')})`)}\n`);
+  if (hp === 'browser') {
+    log.info(t('render.inBrowser'));
+    return;
+  }
+  if (hp === 'chrome') {
+    let endpoint: string;
+    try {
+      endpoint = (await chromeHp({ lastPort: readSettings().chromeHpPort, remember: (port) => saveSettings({ chromeHpPort: port }) })).endpoint;
+    } catch (e) {
+      log.error(t('hp.failed', { reason: errorText(e) }));
+      log.detail('hypeframe chrome-hp');
+      return;
+    }
+    const b = await puppeteer.connect({ browserWSEndpoint: endpoint, defaultViewport: null, protocolTimeout: 300_000 });
+    return measure(b, true);
+  }
   const chrome = await prepareChrome(cacheDir(), (percent, what) => void (percent === 0 ? log.info(`${t('render.downloading')} ${color.muted(what)}`) : percent % 20 === 0 && log.detail(`${what} ${percent}%`)));
   // Android: find the way this phone's Chromium starts (pipe instead of the DevTools socket, safer flags) before the
   // test, the same check the engine runs at start; without it the test used the plain way and stopped at
@@ -76,8 +95,6 @@ export async function bench(args: Args) {
       return;
     }
   }
-  const srv = http.createServer((_q, r) => (r.writeHead(200, { 'content-type': 'text/html' }), r.end('<!doctype html><title>bench</title>')));
-  await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok));
   const b = await puppeteer.launch({
     executablePath: chrome,
     headless: true,
@@ -85,9 +102,17 @@ export async function bench(args: Args) {
     protocolTimeout: 300_000,
     args: ['--no-first-run', '--disable-extensions', ...(s.gpu ? [] : softwareGpuArgs), ...chromePlatformArgs()],
   });
+  return measure(b, false);
+}
+
+/** The test in a new tab of `b`; `shared` (the phone's Chrome): that tab is closed and Chrome stays open. */
+async function measure(b: Browser, shared: boolean) {
+  const srv = http.createServer((_q, r) => (r.writeHead(200, { 'content-type': 'text/html' }), r.end('<!doctype html><title>bench</title>')));
+  await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok));
   const rows: [string, string][] = [];
+  let page: Page | undefined;
   try {
-    const page = await b.newPage();
+    page = await b.newPage();
     await page.goto(`http://127.0.0.1:${(srv.address() as AddressInfo).port}/`);
     for (const size of SIZES) {
       log.info(t('bench.running', { size: size.label }));
@@ -101,7 +126,10 @@ export async function bench(args: Args) {
       }
     }
   } finally {
-    await b.close().catch(() => undefined);
+    if (shared) {
+      await page?.close().catch(() => undefined);
+      await b.disconnect().catch(() => undefined);
+    } else await b.close().catch(() => undefined);
     srv.close();
   }
   console.log('');

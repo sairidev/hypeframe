@@ -19,6 +19,17 @@ test('the main menu has the everyday choices only; the technical ones are under 
   assert.deepEqual(settingsChoices({ paired: false }).map((o) => o.value), ['config', 'autostart', 'login', 'back']);
 });
 
+test('phones get "Videos on the phone" in settings (browser by default, or the phone Chrome); computers do not', async () => {
+  const { saveSettings } = await import('../src/config/settings.js');
+  const hp = settingsChoices({ paired: true, android: true });
+  assert.deepEqual(hp.map((o) => o.value), ['config', 'renderHp', 'autostart', 'logout', 'back']);
+  assert.match(String(hp.find((o) => o.value === 'renderHp')?.hint), /browser HP/);
+  saveSettings({ renderHp: 'chrome' });
+  assert.match(String(settingsChoices({ paired: true, android: true }).find((o) => o.value === 'renderHp')?.hint), /Chrome HP/);
+  saveSettings({ renderHp: 'browser' });
+  assert.ok(!settingsChoices({ paired: true, android: false }).some((o) => o.value === 'renderHp'));
+});
+
 test('the main menu says what is missing in plain words', () => {
   const notPaired = mainChoices({ paired: false, running: false, agentsReady: 0 });
   assert.match(String(notPaired.find((o) => o.value === 'start')?.hint), /akun/);

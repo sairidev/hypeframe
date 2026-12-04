@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { Browser, detectBrowserPlatform, getInstalledBrowsers, install, resolveBuildId } from '@puppeteer/browsers';
-import puppeteer from 'puppeteer-core';
+import puppeteer, { type Browser as PBrowser, type Page } from 'puppeteer-core';
 import { chromiumWrapper, linuxChromiumReady } from '../agent/linux.js';
 import { dataDir } from '../config/paths.js';
 import { isAndroid, onPath } from '../util/which.js';
@@ -204,10 +204,11 @@ export async function chromeSelfCheck(chrome: string, args: string[], timeoutMs 
  * What the web shows when render cannot start on this engine: the reason (short) and the one command that helps.
  * Android without the Linux mini Chromium: set it up (`hypeframe chromium`); otherwise `hypeframe doctor` checks why.
  */
-export function renderHelp(message: string, { android, miniReady }: { android: boolean; miniReady: boolean }): { renderGalat: string; renderSaran: string } {
+export function renderHelp(message: string, { android, miniReady, chromeHp = false }: { android: boolean; miniReady: boolean; chromeHp?: boolean }): { renderGalat: string; renderSaran: string } {
   return {
     renderGalat: message.replace(/\s+/g, ' ').trim().slice(0, 300),
-    renderSaran: android && !miniReady ? 'hypeframe chromium' : 'hypeframe doctor',
+    // the phone's Chrome (Wireless debugging): connect it again
+    renderSaran: chromeHp ? 'hypeframe chrome-hp' : android && !miniReady ? 'hypeframe chromium' : 'hypeframe doctor',
   };
 }
 
@@ -343,22 +344,47 @@ async function checkOnce(chrome: string, gpu: boolean, platformArgs: string[], p
   b.process()?.stderr?.on('data', (d) => (log = (log + d).slice(-8000)));
   try {
     const p = await b.newPage();
-    await p.goto(`http://127.0.0.1:${(srv.address() as AddressInfo).port}/`);
-    const attempt = (cfg: Record<string, unknown>) =>
-      p
-        .evaluate(`(${TRY_ENCODER})(${JSON.stringify(cfg)})`)
-        .then((r) => r === true)
-        .catch(() => false);
-    return {
-      version: (await b.version()).replace(/^[^/]*\//, ''),
-      avc: await attempt({ codec: 'avc1.42001f', width: 320, height: 568, bitrate: 1e6, framerate: 30 }),
-      transparent: await attempt({ codec: 'vp09.00.10.08', width: 320, height: 568, bitrate: 1e6, framerate: 30, alpha: 'keep' }),
-    };
+    return await testEncoders(b, p, (srv.address() as AddressInfo).port);
   } catch (e) {
     const hint = chromeLogHint(log);
     throw hint ? new Error(`${errorText(e)} · Chrome: ${hint}`) : e;
   } finally {
     await b.close().catch(() => undefined);
+    srv.close();
+  }
+}
+
+/** H.264 and VP9 alpha in `p` (a page of browser `b`), on a page served from 127.0.0.1:`port` (a secure context). */
+async function testEncoders(b: PBrowser, p: Page, port: number): Promise<ChromeInfo> {
+  await p.goto(`http://127.0.0.1:${port}/`);
+  const attempt = (cfg: Record<string, unknown>) =>
+    p
+      .evaluate(`(${TRY_ENCODER})(${JSON.stringify(cfg)})`)
+      .then((r) => r === true)
+      .catch(() => false);
+  return {
+    version: (await b.version()).replace(/^[^/]*\//, ''),
+    avc: await attempt({ codec: 'avc1.42001f', width: 320, height: 568, bitrate: 1e6, framerate: 30 }),
+    transparent: await attempt({ codec: 'vp09.00.10.08', width: 320, height: 568, bitrate: 1e6, framerate: 30, alpha: 'keep' }),
+  };
+}
+
+/**
+ * The same check on a Chrome that is already running (the phone's Chrome, over its forwarded DevTools): one new tab,
+ * closed afterwards, and the connection is let go without closing that Chrome.
+ */
+export async function checkConnected(endpoint: string): Promise<ChromeInfo> {
+  const srv = http.createServer((_q, r) => (r.writeHead(200, { 'content-type': 'text/html' }), r.end('<!doctype html><title>check</title>')));
+  await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok));
+  let b: PBrowser | undefined;
+  let p: Page | undefined;
+  try {
+    b = await puppeteer.connect({ browserWSEndpoint: endpoint, defaultViewport: null, protocolTimeout: 60_000 });
+    p = await b.newPage();
+    return await testEncoders(b, p, (srv.address() as AddressInfo).port);
+  } finally {
+    await p?.close().catch(() => undefined);
+    await b?.disconnect().catch(() => undefined);
     srv.close();
   }
 }

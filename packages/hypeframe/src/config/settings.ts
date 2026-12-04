@@ -12,6 +12,19 @@ export interface Settings {
   web?: string;
   /** the first-run guide was shown (once; it can be opened again from Help) */
   guided?: boolean;
+  /**
+   * Phones only: where videos are made. 'browser' (default): in the HypeFrame Web tab (the phone's Chrome, with its
+   * GPU); this engine is for the AI agents. 'chrome': this engine drives the phone's Chrome over Wireless debugging.
+   */
+  renderHp?: 'browser' | 'chrome';
+  /** the Wireless debugging port that worked last (it changes when Wireless debugging is turned on again) */
+  chromeHpPort?: number;
+}
+
+/** Phones: where videos are made (see Settings.renderHp). Elsewhere null: the engine starts its own Chrome. */
+export function renderHpMode(android = isAndroid()): 'browser' | 'chrome' | null {
+  if (!android) return null;
+  return readSettings().renderHp === 'chrome' ? 'chrome' : 'browser';
 }
 
 export const DEFAULT_GATEWAY = 'https://api.sairipedia.com';

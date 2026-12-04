@@ -60,7 +60,6 @@ test('a real code clip renders on the engine', { skip: !RUN && 'HF_TEST_CHROME i
   const KEY = crypto.randomBytes(32).toString('base64url');
   const service = await createRenderService({ folder: path.join(DIR, 'tugas'), key: KEY, origin: WEB, renderer: runner.renderer, extraRoute: runner.route });
   runner.setPort(service.port);
-  const L = `http://127.0.0.1:${service.port}`;
 
   const ticket = () => {
     const now = Date.now();
@@ -69,7 +68,7 @@ test('a real code clip renders on the engine', { skip: !RUN && 'HF_TEST_CHROME i
     ).toString('base64url');
     return { tk: `v1.${b}.${crypto.createHmac('sha256', KEY).update(`tiket.${b}`).digest('base64url')}`, job: JSON.parse(Buffer.from(b, 'base64url').toString()).job as string };
   };
-  async function renderClip(clip: Record<string, unknown>) {
+  async function renderClip(clip: Record<string, unknown>, L = `http://127.0.0.1:${service.port}`) {
     const { tk, job } = ticket();
     const h = { authorization: `Bearer ${tk}` };
     assert.equal((await fetch(`${L}/tugas`, { method: 'POST', headers: h })).status, 201);
@@ -119,6 +118,48 @@ test('a real code clip renders on the engine', { skip: !RUN && 'HF_TEST_CHROME i
     await t.test('code that calls the internet still finishes (Chrome network is blocked)', async () => {
       const r = await renderClip({ html: '<div id="x">hai</div>', code: "fetch('https://contoh.id/bocor').catch(function(){document.getElementById('x').textContent='terblokir'})" });
       assert.equal(r.s.status, 'selesai', JSON.stringify(r.s));
+    });
+    await t.test("the phone's Chrome (connect): a new tab of a running Chrome renders, the tab closes, that Chrome stays open, other hosts are blocked", async () => {
+      const puppeteer = (await import('puppeteer-core')).default;
+      // stands in for the phone's Chrome: already running, the engine only connects to it
+      const ext = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-first-run'] });
+      // another local server the scene must not reach (a Chrome of its own allows all of 127.0.0.1; the phone's Chrome
+      // only this engine)
+      let leaked = 0;
+      const other = http.createServer((_q, r) => (leaked++, r.end('x')));
+      await new Promise<void>((ok) => other.listen(0, '127.0.0.1', ok));
+      try {
+        const tabsBefore = (await ext.pages()).length;
+        const notes2: string[] = [];
+        const r2 = createJobRunner({ chrome: '', ffmpeg, page, transparent: info.transparent, connect: async () => ext.wsEndpoint(), note: (s) => notes2.push(s) });
+        const svc2 = await createRenderService({ folder: path.join(DIR, 'tugas-hp'), key: KEY, origin: WEB, renderer: r2.renderer, extraRoute: r2.route });
+        r2.setPort(svc2.port);
+        try {
+          const otherUrl = `http://127.0.0.1:${(other.address() as AddressInfo).port}/bocor`;
+          const r = await renderClip(
+            {
+              html: '<div class="kotak"></div>',
+              css: 'html,body{margin:0;width:100%;height:100%}.kotak{position:absolute;inset:0;background:#00ff00}',
+              code: `fetch('${otherUrl}').catch(function(){}); fetch('https://contoh.id/bocor').catch(function(){})`,
+            },
+            `http://127.0.0.1:${svc2.port}`,
+          );
+          assert.equal(r.s.status, 'selesai', JSON.stringify(r.s));
+          assert.equal(r.type, 'video/mp4');
+          const p = probe(r.body!, 'mp4');
+          assert.ok(Math.abs(p.seconds - 2) <= 0.1, `duration ${p.seconds}`);
+          assert.equal(leaked, 0, 'the scene reached another local server');
+          // the scene did ask (so 0 above is the block, not silence): Chrome logs the blocked request
+          assert.ok(notes2.some((n) => /ERR_BLOCKED_BY_CLIENT/.test(n)), `no blocked request seen:\n${notes2.join('\n')}`);
+          assert.equal(ext.connected, true, 'the running Chrome was closed');
+          assert.equal((await ext.pages()).length, tabsBefore, 'the render tab was left open');
+        } finally {
+          await svc2.stop();
+        }
+      } finally {
+        other.close();
+        await ext.close();
+      }
     });
     assert.ok(asked.length > 0 && asked.length < 400, `render page files fetched: ${asked.length} (on demand, not everything)`);
   } finally {

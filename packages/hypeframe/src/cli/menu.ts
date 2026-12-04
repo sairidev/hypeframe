@@ -5,7 +5,8 @@ import * as p from '@clack/prompts';
 import { readAccount } from '../config/account.js';
 import { runningPid } from '../config/lock.js';
 import { renderDir } from '../config/paths.js';
-import { readSettings, resolveSettings, saveSettings, type Settings } from '../config/settings.js';
+import { readSettings, renderHpMode, resolveSettings, saveSettings, type Settings } from '../config/settings.js';
+import { renderHpMenu } from './commands/renderHp.js';
 import { VERSION } from '../config/version.js';
 import { banner } from '../ui/banner.js';
 import { resetLang, t } from '../ui/locale.js';
@@ -29,7 +30,7 @@ import { statusRows } from './commands/status.js';
 
 type Main = 'start' | 'open' | 'agent' | 'settings' | 'help' | 'exit';
 type Help = 'guide' | 'doctor' | 'update' | 'bench' | 'history' | 'clean' | 'report' | 'back';
-type SettingsChoice = 'config' | 'autostart' | 'login' | 'logout' | 'back';
+type SettingsChoice = 'config' | 'renderHp' | 'autostart' | 'login' | 'logout' | 'back';
 type Option<T> = { value: T; label: string; hint?: string };
 
 /** The everyday choices. `hint` says in plain words what is missing (account, agents). */
@@ -57,9 +58,12 @@ export function helpChoices(): Option<Help>[] {
   ];
 }
 
-export function settingsChoices(s: { paired: boolean }): Option<SettingsChoice>[] {
+export function settingsChoices(s: { paired: boolean; android?: boolean }): Option<SettingsChoice>[] {
+  const hp = (s.android ?? isAndroid()) ? renderHpMode(true) : null;
   return [
     { value: 'config', label: t('menu.config'), hint: t('menu.configHint') },
+    // phones: where videos are made (the browser tab, or the phone's Chrome driven by this engine)
+    ...(hp ? [{ value: 'renderHp' as const, label: t('menu.renderHp'), hint: hp === 'chrome' ? t('hp.chrome') : t('hp.browser') }] : []),
     { value: 'autostart', label: t('menu.autostart'), hint: autostartEnabled() ? t('status.on') : t('status.off') },
     s.paired ? { value: 'logout', label: t('menu.logout') } : { value: 'login', label: t('menu.login') },
     { value: 'back', label: color.muted(t('agent.back')) },
@@ -162,6 +166,9 @@ async function settingsMenu(args: Args, paired: boolean) {
   switch (choice) {
     case 'config':
       await config({ ...args, flags: {} });
+      break;
+    case 'renderHp':
+      await renderHpMenu();
       break;
     case 'autostart': {
       const on = await p.confirm({ message: t('autostart.question'), initialValue: !autostartEnabled() });

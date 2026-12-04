@@ -3,6 +3,21 @@
 All notable changes to the `hypeframe` npm package. Versions follow [semver](https://semver.org); before 1.0 a minor
 version may change commands.
 
+## 0.10.0 — 2026-12-04
+
+### Added
+
+- Phones (Termux): Settings > "Videos on the phone" chooses where videos are made.
+  - **In the phone's browser** (the default): HypeFrame Web renders in its own tab with the phone's GPU; this engine
+    is for the AI assistants and no longer starts a Linux Chromium (which has no way to the phone's GPU). The web
+    shows it as such instead of a render error.
+  - **By this engine: the phone's Chrome** (`hypeframe chrome-hp`): Termux's adb (`pkg install android-tools`) connects
+    to the phone itself over Wireless debugging (paired once, split screen with Settings), Chrome's DevTools is
+    forwarded to 127.0.0.1 and renders run in a new Chrome tab with the phone's GPU. The connection port, which changes
+    whenever Wireless debugging is turned on again, is found through mDNS or asked for. The render tab may only reach
+    this engine, is closed afterwards, and Chrome itself is never closed. `hypeframe doctor` and the render speed test
+    use it too.
+
 ## 0.9.5 — 2026-12-04
 
 ### Fixed

@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
 import path from 'node:path';
-import puppeteer, { type Browser } from 'puppeteer-core';
+import puppeteer, { type Browser, type Page } from 'puppeteer-core';
 import { EngineError, JOB_ID } from '../../../protocol/src/index.js';
 import { chromePipe, chromePlatformArgs, softwareGpuArgs } from './chrome.js';
 import type { RenderPage, Route } from './page.js';
@@ -65,8 +65,14 @@ export interface JobRunner {
   setPort(port: number): void;
 }
 
-export function createJobRunner(o: { chrome: string; ffmpeg: string; page: RenderPage; gpu?: boolean; transparent?: boolean; note?: (s: string) => void }): JobRunner {
-  const { chrome, ffmpeg, page, gpu = false, transparent = true, note = () => undefined } = o;
+/**
+ * `connect` (phones, the phone's Chrome): renders in a new tab of a Chrome that is already running instead of a Chrome
+ * of its own; returns that Chrome's DevTools browser endpoint (asked again for every render: Chrome may have been
+ * closed, the forward redone). The tab may only reach this engine (every other request is blocked, like the
+ * host-resolver rule of a Chrome of its own), is closed afterwards, and that Chrome is never closed.
+ */
+export function createJobRunner(o: { chrome: string; ffmpeg: string; page: RenderPage; gpu?: boolean; transparent?: boolean; note?: (s: string) => void; connect?: () => Promise<string> }): JobRunner {
+  const { chrome, ffmpeg, page, gpu = false, transparent = true, note = () => undefined, connect } = o;
   let port = 0;
   const running = new Map<string, Running>();
 
@@ -82,31 +88,51 @@ export function createJobRunner(o: { chrome: string; ffmpeg: string; page: Rende
     const abort = () => finish({ error: 'Dibatalkan.' });
     signal?.addEventListener('abort', abort);
     let browser: Browser | undefined;
+    let tab: Page | undefined;
     try {
       progress(0, 'Menyiapkan');
-      const profile = path.join(task.dir, 'profil');
-      await fsp.mkdir(path.join(profile, 'Default'), { recursive: true });
-      await fsp.writeFile(
-        path.join(profile, 'Default', 'Preferences'),
-        JSON.stringify({ webkit: { webprefs: { fonts: { standard: { Zyyy: 'Roboto' }, sansserif: { Zyyy: 'Roboto' }, serif: { Zyyy: 'Noto Serif' } } } } }),
-      );
-      browser = await puppeteer.launch({
-        executablePath: chrome,
-        headless: true,
-        // Android: the way that worked in the Chrome check (pipe = no DevTools socket, see chrome.ts)
-        pipe: chromePipe(),
-        userDataDir: profile,
-        args: [
-          '--no-first-run', '--mute-audio', '--disable-extensions', '--disable-background-networking', '--disable-sync',
-          '--metrics-recording-only', '--autoplay-policy=no-user-gesture-required', '--disable-dev-shm-usage',
-          ...(gpu ? [] : softwareGpuArgs),
-          '--enable-unsafe-webgpu', ...(gpu ? [] : ['--use-webgpu-adapter=swiftshader']), '--enable-features=Vulkan',
-          '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1',
-          ...chromePlatformArgs(),
-        ],
-      });
-      browser.on('disconnected', () => finish({ error: EngineError.ChromeStopped }));
-      const tab = await browser.newPage();
+      if (connect) {
+        browser = await puppeteer.connect({ browserWSEndpoint: await connect(), defaultViewport: null, protocolTimeout: 120_000 });
+        browser.on('disconnected', () => finish({ error: EngineError.ChromeStopped }));
+        tab = await browser.newPage();
+        // only this engine: the render page, its package and its result (data: and blob: never leave the tab)
+        await tab.setRequestInterception(true);
+        tab.on('request', (r) => {
+          if (r.isInterceptResolutionHandled()) return;
+          let ok = false;
+          try {
+            const u = new URL(r.url());
+            ok = u.protocol === 'data:' || u.protocol === 'blob:' || (u.hostname === '127.0.0.1' && u.port === String(port));
+          } catch {
+            ok = false;
+          }
+          void (ok ? r.continue() : r.abort('blockedbyclient')).catch(() => undefined);
+        });
+      } else {
+        const profile = path.join(task.dir, 'profil');
+        await fsp.mkdir(path.join(profile, 'Default'), { recursive: true });
+        await fsp.writeFile(
+          path.join(profile, 'Default', 'Preferences'),
+          JSON.stringify({ webkit: { webprefs: { fonts: { standard: { Zyyy: 'Roboto' }, sansserif: { Zyyy: 'Roboto' }, serif: { Zyyy: 'Noto Serif' } } } } }),
+        );
+        browser = await puppeteer.launch({
+          executablePath: chrome,
+          headless: true,
+          // Android: the way that worked in the Chrome check (pipe = no DevTools socket, see chrome.ts)
+          pipe: chromePipe(),
+          userDataDir: profile,
+          args: [
+            '--no-first-run', '--mute-audio', '--disable-extensions', '--disable-background-networking', '--disable-sync',
+            '--metrics-recording-only', '--autoplay-policy=no-user-gesture-required', '--disable-dev-shm-usage',
+            ...(gpu ? [] : softwareGpuArgs),
+            '--enable-unsafe-webgpu', ...(gpu ? [] : ['--use-webgpu-adapter=swiftshader']), '--enable-features=Vulkan',
+            '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1',
+            ...chromePlatformArgs(),
+          ],
+        });
+        browser.on('disconnected', () => finish({ error: EngineError.ChromeStopped }));
+        tab = await browser.newPage();
+      }
       tab.on('pageerror', (e) => note(`page error ${task.job}: ${String((e as Error)?.message || e).slice(0, 300)}`));
       tab.on('console', (m) => void (m.type() === 'error' && note(`console ${task.job}: ${m.text().slice(0, 300)}`)));
       await tab.goto(`http://127.0.0.1:${port}/render/render.html?job=${task.job}&kunci=${key}${clip ? '&jenis=klip' : ''}`, { waitUntil: 'load', timeout: 120_000 });
@@ -123,7 +149,12 @@ export function createJobRunner(o: { chrome: string; ffmpeg: string; page: Rende
       clearTimeout(timer);
       signal?.removeEventListener('abort', abort);
       running.delete(task.job);
-      await browser?.close().catch(() => undefined);
+      if (connect) {
+        // the phone's own Chrome stays open: only the render tab is closed
+        browser?.removeAllListeners('disconnected');
+        await tab?.close().catch(() => undefined);
+        await browser?.disconnect().catch(() => undefined);
+      } else await browser?.close().catch(() => undefined);
     }
   };
 

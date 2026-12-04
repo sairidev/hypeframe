@@ -8,12 +8,13 @@ import { bridgeLaunch } from '../../agent/mcp-bridge.js';
 import { readAccount, saveAccount, maskEmail } from '../../config/account.js';
 import { AlreadyRunning, singleInstance } from '../../config/lock.js';
 import { cacheDir, renderDir } from '../../config/paths.js';
-import { osName, resolveSettings } from '../../config/settings.js';
+import { osName, readSettings, renderHpMode, resolveSettings, saveSettings } from '../../config/settings.js';
 import { VERSION } from '../../config/version.js';
 import { Connection } from '../../engine/connection.js';
 import { createHandler } from '../../engine/handler.js';
 import { pair } from '../../engine/pairing.js';
-import { checkChrome, prepareChrome, renderHelp } from '../../render/chrome.js';
+import { checkChrome, checkConnected, prepareChrome, renderHelp } from '../../render/chrome.js';
+import { chromeHp } from '../../render/chromeHp.js';
 import { prepareFfmpeg } from '../../render/ffmpeg.js';
 import { createJobRunner, type JobRunner } from '../../render/job.js';
 import { createPage } from '../../render/page.js';
@@ -137,7 +138,9 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
     });
 
   // the local render service (127.0.0.1) starts first so its port goes into the hello; Chrome is prepared after
-  const capabilities: Capabilities = { render: false, chrome: null, transparan: false, agen: agents.capabilities(), terminal: ptySupported() };
+  // phones: videos are made in the HypeFrame Web tab (default) or by the phone's own Chrome over Wireless debugging
+  const hpMode = renderHpMode();
+  const capabilities: Capabilities = { render: false, chrome: null, transparan: false, agen: agents.capabilities(), terminal: ptySupported(), ...(hpMode === 'browser' ? { renderDi: 'browser' as const } : {}) };
   const key = crypto.randomBytes(32).toString('base64url');
   const cache = cacheDir();
   const page = createPage({ web: s.web, cacheDir: cache });
@@ -236,7 +239,14 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
       console.log(
         table([
           [color.muted(t('statusNow.connection')), engineConn.connected ? color.ok(t('statusNow.connected')) : color.warn(t('statusNow.offline'))],
-          [color.muted(t('statusNow.render')), capabilities.render ? color.ok(t('statusNow.renderReady', { chrome: capabilities.chrome ?? '' })) : color.warn(`${t('statusNow.renderNot')}${renderNote ? ` · ${renderNote}` : ''}`)],
+          [
+            color.muted(t('statusNow.render')),
+            capabilities.render
+              ? color.ok(t('statusNow.renderReady', { chrome: capabilities.chrome ?? '' }))
+              : capabilities.renderDi === 'browser'
+                ? color.ok(t('render.inBrowserShort'))
+                : color.warn(`${t('statusNow.renderNot')}${renderNote ? ` · ${renderNote}` : ''}`),
+          ],
           [color.muted(t('statusNow.renders')), t('statusNow.rendersValue', { done: renders.done, failed: renders.failed, running: started.size })],
           [color.muted(t('statusNow.agents')), ready.length ? ready.join(', ') : color.muted(t('statusNow.none'))],
           [color.muted(t('statusNow.chats')), t('statusNow.chatsValue', { chats: act.chats, working: act.working })],
@@ -264,17 +274,34 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
     else return;
     lastPercent = percent;
   };
+  const hpOptions = () => ({ lastPort: readSettings().chromeHpPort, remember: (port: number) => saveSettings({ chromeHpPort: port }) });
   async function prepareRender() {
     try {
       const ffmpeg = await prepareFfmpeg(cache, (percent) => {
         if (percent === 0) log.info(t('render.downloadingFfmpeg'));
         else log.detail(`ffmpeg ${percent}%`);
       });
-      const chrome = await prepareChrome(cache, chromeProgress);
-      const info = await checkChrome(chrome, { gpu: s.gpu });
+      let chrome = '';
+      let info: Awaited<ReturnType<typeof checkChrome>>;
+      if (hpMode === 'chrome') {
+        const hp = await chromeHp(hpOptions());
+        info = await checkConnected(hp.endpoint);
+        info.version = `${t('render.chromeHp')} ${info.version}`;
+      } else {
+        chrome = await prepareChrome(cache, chromeProgress);
+        info = await checkChrome(chrome, { gpu: s.gpu });
+      }
       if (!info.avc) throw new Error(t('render.noH264', { chrome: info.version }));
       await page.prepare();
-      runner = createJobRunner({ chrome, ffmpeg, page, gpu: s.gpu, transparent: info.transparent, note: (m) => log.detail(m) });
+      runner = createJobRunner({
+        chrome,
+        ffmpeg,
+        page,
+        gpu: s.gpu,
+        transparent: info.transparent,
+        note: (m) => log.detail(m),
+        ...(hpMode === 'chrome' ? { connect: async () => (await chromeHp(hpOptions())).endpoint } : {}),
+      });
       runner.setPort(service.port);
       Object.assign(capabilities, { render: true, chrome: info.version, transparan: info.transparent });
       delete capabilities.renderGalat;
@@ -287,11 +314,15 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
       renderNote = message.slice(0, 120);
       log.warn(t('render.notYet', { reason: message }));
       // the web shows why and the command that helps, instead of "being prepared" forever
-      const help = renderHelp(message, { android: isAndroid(), miniReady: linuxChromiumReady() });
+      const help = renderHelp(message, { android: isAndroid(), miniReady: linuxChromiumReady(), chromeHp: hpMode === 'chrome' });
       Object.assign(capabilities, help);
       engineConn.setInfo({ kemampuan: capabilities });
       engineConn.news('status', { kemampuan: capabilities });
-      if (help.renderSaran === 'hypeframe chromium') {
+      if (hpMode === 'chrome') {
+        // Wireless debugging turned on again (a new port), or `hypeframe chrome-hp` run in another session: try often
+        log.info(t('render.chromeHpHow'));
+        setTimeout(prepareRender, 60_000).unref();
+      } else if (help.renderSaran === 'hypeframe chromium') {
         log.info(t('render.tryChromiumMini'));
         // `hypeframe chromium` run in another Termux session: try again as soon as that Chromium is there
         const watch = setInterval(() => {
@@ -306,7 +337,11 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
       } else setTimeout(prepareRender, 10 * 60_000).unref();
     }
   }
-  void prepareRender();
+  if (hpMode === 'browser') {
+    // this engine is for the AI agents; the web makes videos in its own tab (the phone's Chrome, with the phone's GPU)
+    renderNote = t('render.inBrowserShort');
+    log.info(t('render.inBrowser'));
+  } else void prepareRender();
   // a new render page version on the web is picked up every 6 hours
   setInterval(() => runner && void page.prepare().catch(() => undefined), 6 * 3600_000).unref();
 

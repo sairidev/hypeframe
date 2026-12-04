@@ -11,6 +11,7 @@ import { runMcpBridge } from './agent/mcp-bridge.js';
 import { prepareLinuxChromium } from './agent/linux.js';
 import { isAndroid } from './util/which.js';
 import { config } from './cli/commands/config.js';
+import { chromeHpGuide } from './cli/commands/renderHp.js';
 import { doctor } from './cli/commands/doctor.js';
 import { history } from './cli/commands/history.js';
 import { clean, openWeb, report, update } from './cli/commands/maintenance.js';
@@ -33,6 +34,7 @@ function help() {
     ['doctor', t('help.doctor')],
     ['bench', t('help.bench')],
     ['agent list|add|login|logout|remove', t('help.agent')],
+    ['chrome-hp', t('help.chromeHp')],
     ['chromium', t('help.chromium')],
     ['history', t('help.history')],
     ['autostart on|off', t('help.autostart')],
@@ -80,6 +82,10 @@ const COMMANDS: Record<string, (a: Args) => unknown> = {
       log.error(t('chromium.failed', { reason: (e as Error).message }));
       process.exitCode = 1;
     }
+  },
+  // Android: renders by the phone's Chrome over Wireless debugging (set up once)
+  'chrome-hp': async () => {
+    if (!(await chromeHpGuide()) && isAndroid()) process.exitCode = 1;
   },
   'mcp-bridge': () => runMcpBridge(),
   history: () => history(),

@@ -87,6 +87,13 @@ once). `termux-wake-lock` keeps Android from stopping the engine while the scree
 on a phone run in a Linux mini (Ubuntu under `proot-distro`), set up by itself the first time you add an agent (about
 100 MB, once); their sign-in opens in the phone's browser by itself, where you pick your account.
 
+**Videos on a phone** (0.10.0, Settings > "Videos on the phone"): by default HypeFrame Web makes them in its own tab
+in the phone's browser, with the phone's GPU, and the engine is for the AI assistants. The second way,
+`hypeframe chrome-hp`, lets the engine drive the phone's Chrome (its GPU too) over Wireless debugging: turn on
+Developer options, "USB debugging" and "Wireless debugging", pair once with the code (split screen: Settings on top,
+Termux below), and the engine connects by itself afterwards (`pkg install android-tools` is done for you). A Linux
+Chromium in Termux has no way to the phone's GPU, which is why it is no longer used for renders on phones.
+
 **With Node.js** (20.3 or newer), the npm package works the same:
 
 ```bash
@@ -97,7 +104,7 @@ npm i -g hypeframe     # keep it installed
 | | |
 |---|---|
 | System | Windows 10/11 (x64; ARM64 through emulation), macOS (Apple Silicon or Intel), Linux x64 or arm64 (glibc or musl/Alpine) |
-| Android | Through Termux: the installer adds Node.js, ffmpeg and Chromium with `pkg`. Whether renders work depends on that Chromium build (`hypeframe doctor` tells; when it cannot render, HypeFrame Web shows why on the device's card, with the command that helps). Agents that ship only glibc programs cannot run there. |
+| Android | Through Termux: the installer adds Node.js and ffmpeg with `pkg`. Videos are made in HypeFrame Web in the phone's browser (phone GPU), or by the engine with the phone's Chrome over Wireless debugging (`hypeframe chrome-hp`). Agents that ship only glibc programs cannot run there. |
 | iPhone / iPad | Cannot run the engine. Use HypeFrame Web with "In this browser" rendering. |
 | Chrome | Uses the installed Chrome or Edge. Without one, Chrome for Testing is downloaded once (about 150 MB). |
 | ffmpeg | Comes with the npm package. The standalone program downloads the same build once (about 28 MB) and checks its sha256. |

@@ -6,8 +6,9 @@ import { readAccount, maskEmail } from '../../config/account.js';
 import { FFMPEG_PINNED, findFfmpeg } from '../../render/ffmpeg.js';
 import { isStandalone, runtimeLabel } from '../../util/runtime.js';
 import { cacheDir, dataDir } from '../../config/paths.js';
-import { resolveSettings } from '../../config/settings.js';
-import { cachedChrome, checkChrome, errorText, findChrome } from '../../render/chrome.js';
+import { readSettings, renderHpMode, resolveSettings, saveSettings } from '../../config/settings.js';
+import { cachedChrome, checkChrome, checkConnected, errorText, findChrome } from '../../render/chrome.js';
+import { chromeHp } from '../../render/chromeHp.js';
 import { linuxChromiumReady } from '../../agent/linux.js';
 import { isAndroid } from '../../util/which.js';
 import { t } from '../../ui/locale.js';
@@ -71,8 +72,19 @@ export async function doctor(args: Args): Promise<Check[]> {
     show({ label: 'ffmpeg', result: v ? 'ok' : 'error', detail: v || t('doctor.noFfmpeg') });
   }
 
-  const chrome = findChrome() || (await cachedChrome(cacheDir()));
-  if (!chrome) show({ label: 'Chrome', result: 'warn', detail: t('doctor.chromeLater') });
+  // phones: the HypeFrame Web tab makes the videos, or the phone's own Chrome driven by this engine
+  const hp = renderHpMode();
+  const chrome = hp ? null : findChrome() || (await cachedChrome(cacheDir()));
+  if (hp === 'browser') show({ label: 'Render', result: 'ok', detail: t('render.inBrowserShort') });
+  else if (hp === 'chrome') {
+    try {
+      const info = await checkConnected((await chromeHp({ lastPort: readSettings().chromeHpPort, remember: (port) => saveSettings({ chromeHpPort: port }) })).endpoint);
+      show({ label: t('render.chromeHp'), result: info.avc ? 'ok' : 'error', detail: `${info.version} ${color.muted(icon.dot)} H.264 ${info.avc ? t('doctor.yes') : t('doctor.no')}` });
+      show({ label: t('doctor.alpha'), result: info.transparent ? 'ok' : 'warn', detail: info.transparent ? t('doctor.yes') : t('doctor.alphaNo') });
+    } catch (e) {
+      show({ label: t('render.chromeHp'), result: 'error', detail: `${errorText(e).slice(0, 300)} ${color.muted('· hypeframe chrome-hp')}` });
+    }
+  } else if (!chrome) show({ label: 'Chrome', result: 'warn', detail: t('doctor.chromeLater') });
   else {
     try {
       const info = await checkChrome(chrome, { gpu: s.gpu });

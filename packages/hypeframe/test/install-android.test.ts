@@ -1,4 +1,4 @@
-// The curl installer on Android (Termux): sets up Node.js, ffmpeg and Chromium with pkg by itself, then installs
+// The curl installer on Android (Termux): sets up Node.js and ffmpeg with pkg by itself (no Chromium since 0.10.0), then installs
 // hypeframe with npm (without install scripts: ffmpeg-static has no Android build). Runs the real `install` script
 // against stub pkg / npm / node commands that log what they were asked to do. Needs bash (skipped on Windows).
 import assert from 'node:assert/strict';
@@ -36,15 +36,17 @@ function termux(opts: { node?: string; have?: string[]; env?: Record<string, str
   return { status: r.status, out: `${r.stdout}${r.stderr}`, calls };
 }
 
-test('fresh Termux: Node.js, ffmpeg and Chromium come from pkg, then hypeframe from npm without install scripts', (t) => {
+test('fresh Termux: Node.js and ffmpeg come from pkg, then hypeframe from npm without install scripts; no Chromium (0.10.0)', (t) => {
   if (!hasBash) return t.skip('needs bash');
   const r = termux({ node: '18.19.0' });
   assert.equal(r.status, 0, r.out);
   const pkg = r.calls.filter((c) => c.startsWith('pkg install'));
   assert.ok(pkg.some((c) => / nodejs-lts$/.test(c)), r.calls.join('\n'));
   assert.ok(pkg.some((c) => / ffmpeg$/.test(c)), r.calls.join('\n'));
-  assert.ok(pkg.some((c) => / x11-repo$/.test(c)), r.calls.join('\n'));
-  assert.ok(pkg.some((c) => / chromium$/.test(c)), r.calls.join('\n'));
+  // videos are made in the phone's browser (or with the phone's Chrome): no Linux Chromium, no x11-repo
+  assert.ok(!pkg.some((c) => / (x11-repo|chromium)$/.test(c)), r.calls.join('\n'));
+  assert.ok(!r.calls.includes('hypeframe chromium'), r.calls.join('\n'));
+  assert.match(r.out, /phone's browser/);
   assert.ok(pkg.every((c) => c.includes(' -y ')), 'pkg never waits for a yes');
   const npm = r.calls.filter((c) => c.startsWith('npm install'));
   assert.equal(npm.length, 1, r.calls.join('\n'));
@@ -69,22 +71,13 @@ test('a Termux build that does not set TERMUX_VERSION (Google Play) is recognise
   assert.match(r.calls.find((c) => c.startsWith('npm install')) ?? '', /--ignore-scripts/);
 });
 
-test('Termux without a chromium package (Google Play build): Chromium in the Linux mini, after hypeframe is installed', (t) => {
+test('Termux from Google Play (no chromium package): nothing about Chromium either, the install just works', (t) => {
   if (!hasBash) return t.skip('needs bash');
   const r = termux({ node: '22.11.0', have: ['ffmpeg'], env: { PKG_FAIL_CHROMIUM: '1' }, noVersion: true });
   assert.equal(r.status, 0, r.out);
-  const npm = r.calls.findIndex((c) => c.startsWith('npm install'));
-  const chromium = r.calls.indexOf('hypeframe chromium');
-  assert.ok(npm >= 0 && chromium > npm, r.calls.join('\n'));
-  assert.match(r.out, /Linux mini/);
-});
-
-test('Termux: Chromium that cannot be installed at all is a warning, not a failed install', (t) => {
-  if (!hasBash) return t.skip('needs bash');
-  const r = termux({ node: '22.11.0', have: ['ffmpeg'], env: { PKG_FAIL_CHROMIUM: '1', HF_CHROMIUM_FAIL: '1' } });
-  assert.equal(r.status, 0, r.out);
-  assert.match(r.out, /Try again later: hypeframe chromium/);
+  assert.ok(!r.calls.includes('hypeframe chromium'), r.calls.join('\n'));
   assert.ok(r.calls.some((c) => c.startsWith('npm install')), r.calls.join('\n'));
+  assert.match(r.out, /hypeframe chrome-hp/);
 });
 
 test('Termux with renders turned off never sets Chromium up', (t) => {

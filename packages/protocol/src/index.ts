@@ -61,8 +61,12 @@ export interface Capabilities {
   transparan: boolean;
   /** engine 0.9.2: why render cannot start yet (absent while it is still being prepared) */
   renderGalat?: string;
-  /** engine 0.9.2: the command that helps ('hypeframe chromium' | 'hypeframe doctor'), shown on the web to copy */
+  /** engine 0.9.2: the command that helps ('hypeframe chromium' | 'hypeframe doctor' | 'hypeframe chrome-hp'), shown on
+   *  the web to copy */
   renderSaran?: string;
+  /** engine 0.10.0, phones: 'browser' = this engine does not render; videos are made in the HypeFrame Web tab on the
+   *  phone (its own Chrome, with the phone's GPU). Absent: the engine renders (or explains why not). */
+  renderDi?: 'browser';
   /** engine 0.9.3: this engine can run an agent's full terminal (a pseudo terminal is available) */
   terminal?: boolean;
   agen?: AgentReady[];
