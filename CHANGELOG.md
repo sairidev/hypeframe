@@ -3,6 +3,24 @@
 All notable changes to the `hypeframe` npm package. Versions follow [semver](https://semver.org); before 1.0 a minor
 version may change commands.
 
+## 0.14.0 — 2026-12-06
+
+### Removed
+
+- `--ffmpeg-encode` and the notebook's *encode_cepat* (both from 0.13.0). Measured on Google Colab with a T4: once
+  Chrome draws on the GPU (`--gpu`), Chrome's own encoder is faster than handing every frame to ffmpeg's NVENC
+  (1080p 58 vs 31 fps, 720p 274 vs 50 fps); without a GPU it gained only about 30%. The slow part on Colab was
+  drawing with SwiftShader, which `--gpu` (*pakai_gpu*) already solves. Videos are encoded in Chrome again, as before
+  0.13.0; an existing `ffmpegEncode` setting is ignored.
+
+### Fixed
+
+- Notebook cell 5: the CPU run passes `--no-gpu`, so a saved GPU setting no longer turns it into a second GPU run.
+
+### Added
+
+- Real-render test (`HF_TEST_CHROME=1`) of a whole video with a shape, text and audio, not only code clips.
+
 ## 0.13.0 — 2026-12-06
 
 ### Added

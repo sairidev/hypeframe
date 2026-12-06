@@ -181,7 +181,6 @@ menyala. Setiap pilihan menu juga ada sebagai perintah:
 | Pilihan | Arti |
 |---|---|
 | `--gpu` / `--no-gpu` | Render memakai GPU perangkat: lebih cepat untuk WebGL berat. Tanpa itu, render memakai SwiftShader seperti render server, jadi hasilnya sama persis |
-| `--ffmpeg-encode` | Eksperimen: Chrome menggambar, ffmpeg meng-encode video (NVENC milik NVIDIA bila ada, x264 di CPU bila tidak). Sekitar 2x lebih cepat di mesin Linux kecil seperti Google Colab |
 | `--name <nama>` | Nama perangkat di web (bawaan: nama komputer, paling panjang 40 huruf) |
 | `--no-browser` | Jangan buka browser saat menyambungkan; tautan tetap dicetak. Untuk server tanpa layar |
 | `--language id\|en\|auto` | Bahasa terminal (bersama `config`) |

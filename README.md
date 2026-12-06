@@ -206,7 +206,6 @@ engine directly. Every menu item is also a command:
 | Option | Meaning |
 |---|---|
 | `--gpu` / `--no-gpu` | Render with the device GPU: faster for heavy WebGL. Without it, renders use SwiftShader like the render server, so output matches exactly |
-| `--ffmpeg-encode` | Experimental: Chrome draws, ffmpeg encodes the video (NVIDIA's NVENC when there is one, else x264 on the CPU). About twice as fast on small Linux machines such as Google Colab |
 | `--name <name>` | Device name shown on the web (default: computer name, up to 40 characters) |
 | `--no-browser` | Do not open a browser while connecting; the link is still printed. For headless servers |
 | `--language id\|en\|auto` | Terminal language (with `config`) |

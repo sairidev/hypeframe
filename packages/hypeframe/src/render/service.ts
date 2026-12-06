@@ -204,8 +204,7 @@ export async function createRenderService(o: RenderServiceOptions): Promise<Rend
     kwitansi: null,
   });
   async function clearFiles(t: JobRecord, all = false) {
-    // (audio.f32: the mixed audio of an encode outside Chrome, --ffmpeg-encode)
-    for (const n of all ? ['.'] : ['paket', 'paket.zip', 'profil', 'mentah.mp4', 'mentah.webm', 'audio.f32']) await fsp.rm(path.join(dir(t.job), n), { recursive: true, force: true }).catch(() => undefined);
+    for (const n of all ? ['.'] : ['paket', 'paket.zip', 'profil', 'mentah.mp4', 'mentah.webm']) await fsp.rm(path.join(dir(t.job), n), { recursive: true, force: true }).catch(() => undefined);
     if (!all) for (const f of await fsp.readdir(dir(t.job)).catch(() => [] as string[])) if (/^p\d+$/.test(f)) await fsp.rm(path.join(dir(t.job), f), { force: true });
   }
 

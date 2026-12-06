@@ -9,9 +9,7 @@ import { readSettings, renderHpMode, resolveSettings, saveSettings } from '../..
 import { chromeHp } from '../../render/chromeHp.js';
 import { linuxChromiumReady } from '../../agent/linux.js';
 import { checkChrome, chromePipe, chromePlatformArgs, errorText, gpuArgs, hasNvidia, prepareChrome } from '../../render/chrome.js';
-import { EncodeSession, findEncoder, type Encoder } from '../../render/encoder.js';
-import { prepareFfmpeg } from '../../render/ffmpeg.js';
-import { isAndroid, onPath } from '../../util/which.js';
+import { isAndroid } from '../../util/which.js';
 import { t } from '../../ui/locale.js';
 import { log } from '../../ui/log.js';
 import { color } from '../../ui/theme.js';
@@ -61,41 +59,6 @@ const ENCODE_BENCH = `async (cfg) => {
   return cfg.frames / ((performance.now() - t0) / 1000);
 }`;
 
-// --ffmpeg-encode: the same scene, but every frame leaves Chrome as a JPEG for this engine's ffmpeg (what a render
-// with --ffmpeg-encode does). One frame in flight: the next is drawn while the last one is sent. -> frames per second.
-const FFMPEG_BENCH = `async (cfg) => {
-  const canvas = new OffscreenCanvas(cfg.w, cfg.h);
-  const ctx = canvas.getContext('2d', { alpha: false });
-  const post = async (p, body) => { const r = await fetch(p, { method: 'POST', body }); if (!r.ok) throw new Error(await r.text()); };
-  const t0 = performance.now();
-  await post('/mulai', JSON.stringify({ lebar: cfg.w, tinggi: cfg.h, fps: 30, bitrate: 8000000 }));
-  let sending = Promise.resolve();
-  for (let i = 0; i < cfg.frames; i++) {
-    const p = i / cfg.frames;
-    const grad = ctx.createLinearGradient(0, 0, cfg.w, cfg.h);
-    grad.addColorStop(0, 'hsl(' + (170 + p * 90) + ', 60%, 18%)');
-    grad.addColorStop(1, 'hsl(' + (250 + p * 60) + ', 55%, 10%)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, cfg.w, cfg.h);
-    for (let k = 0; k < 40; k++) {
-      const a = p * Math.PI * 2 + k * 0.6;
-      ctx.beginPath();
-      ctx.fillStyle = 'hsla(' + ((k * 37) % 360) + ', 80%, 65%, 0.55)';
-      ctx.arc(cfg.w / 2 + Math.cos(a) * cfg.w * 0.35 * Math.sin(k), cfg.h / 2 + Math.sin(a * 1.3) * cfg.h * 0.35, 20 + (k % 7) * 12, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.fillStyle = '#fff';
-    ctx.font = '600 ' + Math.round(cfg.h / 9) + 'px sans-serif';
-    ctx.fillText('HypeFrame', cfg.w * 0.1 + p * cfg.w * 0.4, cfg.h * 0.55);
-    const jpeg = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.95 });
-    await sending;
-    sending = post('/bingkai', jpeg);
-  }
-  await sending;
-  await post('/selesai', '');
-  return cfg.frames / ((performance.now() - t0) / 1000);
-}`;
-
 export async function bench(args: Args) {
   const s = resolveSettings(args.flags);
   // phones: the HypeFrame Web tab makes the videos (nothing to measure here), or the phone's own Chrome (its GPU)
@@ -118,13 +81,6 @@ export async function bench(args: Args) {
     return measure(b, true);
   }
   const chrome = await prepareChrome(cacheDir(), (percent, what) => void (percent === 0 ? log.info(`${t('render.downloading')} ${color.muted(what)}`) : percent % 20 === 0 && log.detail(`${what} ${percent}%`)));
-  // --ffmpeg-encode: also measure encoding outside Chrome, with the encoder a render would use
-  let encoder: Encoder | null = null;
-  if (s.ffmpegEncode) {
-    encoder = await findEncoder(await prepareFfmpeg(cacheDir()), { nvidia: hasNvidia(), system: onPath('ffmpeg') });
-    if (encoder) log.ok(t(encoder.codec === 'h264_nvenc' ? 'render.encodeNvenc' : 'render.encodeX264'));
-    else log.warn(t('render.encodeNone'));
-  }
   // Android: find the way this phone's Chromium starts (pipe instead of the DevTools socket, safer flags) before the
   // test, the same check the engine runs at start; without it the test used the plain way and stopped at
   // "socket hang up" (photo 2026-12-03)
@@ -152,58 +108,28 @@ export async function bench(args: Args) {
     protocolTimeout: 300_000,
     args: ['--no-first-run', '--disable-extensions', ...gpuArgs(s.gpu), ...chromePlatformArgs()],
   });
-  return measure(b, false, encoder);
-}
-
-/** The bench page, plus (--ffmpeg-encode) /mulai, /bingkai, /selesai feeding one measuring ffmpeg at a time. */
-function benchServer(encoder: Encoder | null) {
-  let session: EncodeSession | null = null;
-  return http.createServer(async (q, r) => {
-    const url = q.url || '/';
-    if (q.method !== 'POST' || !encoder) return r.writeHead(200, { 'content-type': 'text/html' }), r.end('<!doctype html><title>bench</title>');
-    try {
-      if (url === '/mulai') {
-        session?.kill();
-        let body = '';
-        for await (const d of q) body += d;
-        // nothing is written: ffmpeg encodes to its null output, only the speed counts
-        session = new EncodeSession(encoder, cacheDir(), null);
-        session.start(JSON.parse(body));
-      } else if (url === '/bingkai' && session) await session.addFrame(q);
-      else if (url === '/selesai' && session) (await session.finish(), (session = null));
-      else return r.writeHead(404), r.end();
-      r.writeHead(204);
-      r.end();
-    } catch (e) {
-      r.writeHead(500);
-      r.end(String((e as Error).message).slice(0, 200));
-    }
-  });
+  return measure(b, false);
 }
 
 /** The test in a new tab of `b`; `shared` (the phone's Chrome): that tab is closed and Chrome stays open. */
-async function measure(b: Browser, shared: boolean, encoder: Encoder | null = null) {
-  const srv = benchServer(encoder);
+async function measure(b: Browser, shared: boolean) {
+  const srv = http.createServer((_q, r) => (r.writeHead(200, { 'content-type': 'text/html' }), r.end('<!doctype html><title>bench</title>')));
   await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok));
   const rows: [string, string][] = [];
   let page: Page | undefined;
-  const row = (label: string, run: () => Promise<unknown>) =>
-    run().then(
-      (v) => {
-        const fps = Number(v);
-        if (!(fps > 0)) throw new Error('encoder');
-        rows.push([color.muted(label), `${color.bold(fps.toFixed(0))} fps  ${color.muted(t('bench.estimate', { time: seconds(((60 * 30) / fps) * 1000) }))}`]);
-      },
-      (e: unknown) => void rows.push([color.muted(label), color.error(String((e as Error).message).split('\n')[0].slice(0, 80))]),
-    );
   try {
     page = await b.newPage();
     await page.goto(`http://127.0.0.1:${(srv.address() as AddressInfo).port}/`);
     for (const size of SIZES) {
       log.info(t('bench.running', { size: size.label }));
-      const cfg = JSON.stringify({ w: size.w, h: size.h, codec: size.codec, frames: FRAMES });
-      await row(encoder ? `${size.label} · ${t('bench.chromeEncode')}` : size.label, () => page!.evaluate(`(${ENCODE_BENCH})(${cfg})`));
-      if (encoder) await row(`${size.label} · ${t('bench.ffmpegEncode', { codec: encoder.codec === 'h264_nvenc' ? 'NVENC' : 'x264' })}`, () => page!.evaluate(`(${FFMPEG_BENCH})(${cfg})`));
+      try {
+        const fps = Number(await page.evaluate(`(${ENCODE_BENCH})(${JSON.stringify({ w: size.w, h: size.h, codec: size.codec, frames: FRAMES })})`));
+        if (!(fps > 0)) throw new Error('encoder');
+        const minute = (60 * 30) / fps;
+        rows.push([color.muted(size.label), `${color.bold(fps.toFixed(0))} fps  ${color.muted(t('bench.estimate', { time: seconds(minute * 1000) }))}`]);
+      } catch (e) {
+        rows.push([color.muted(size.label), color.error(String((e as Error).message).split('\n')[0].slice(0, 80))]);
+      }
     }
   } finally {
     if (shared) {

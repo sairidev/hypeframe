@@ -161,14 +161,9 @@ test('a real code clip renders on the engine', { skip: !RUN && 'HF_TEST_CHROME i
         await ext.close();
       }
     });
-    // a whole video (2 s, 360x640: a gradient circle, text, a 440 Hz tone), with Chrome's encoder or with ffmpeg's
-    for (const viaFfmpeg of [false, true])
-      await t.test(viaFfmpeg ? 'a whole video with --ffmpeg-encode: Chrome draws, ffmpeg (x264 here) encodes, audio kept' : 'a whole video, encoded in Chrome (every engine before 0.13): MP4 with audio', async () => {
-      const { findEncoder } = await import('../src/render/encoder.js');
-      const encoder = viaFfmpeg ? await findEncoder(ffmpeg, { nvidia: false }) : null;
-      if (viaFfmpeg) assert.equal(encoder?.codec, 'libx264');
-      const r3 = createJobRunner({ chrome, ffmpeg, page, transparent: info.transparent, encoder, note: (s) => notes.push(s) });
-      const svc3 = await createRenderService({ folder: path.join(DIR, viaFfmpeg ? 'tugas-encode' : 'tugas-video'), key: KEY, origin: WEB, renderer: r3.renderer, extraRoute: r3.route });
+    await t.test('a whole video (shape, text, audio) -> MP4 of 2 s with H.264 + AAC', async () => {
+      const r3 = createJobRunner({ chrome, ffmpeg, page, transparent: info.transparent, note: (s) => notes.push(s) });
+      const svc3 = await createRenderService({ folder: path.join(DIR, 'tugas-video'), key: KEY, origin: WEB, renderer: r3.renderer, extraRoute: r3.route });
       r3.setPort(svc3.port);
       try {
         // the project (2 s, 360x640: a gradient circle, text, a 440 Hz tone) was made with the web's own schema
@@ -190,20 +185,17 @@ test('a real code clip renders on the engine', { skip: !RUN && 'HF_TEST_CHROME i
         }
         assert.equal(s.status, 'selesai', JSON.stringify(s));
         const body = Buffer.from(await (await fetch(`${L}/tugas/${job}/hasil`, { headers: h })).arrayBuffer());
-        // with --ffmpeg-encode made by this engine's x264 (its version string is in the stream); without it by Chrome
-        assert.equal(body.includes('x264 - core'), viaFfmpeg, viaFfmpeg ? 'the video was not encoded by ffmpeg' : 'the video was encoded by ffmpeg without --ffmpeg-encode');
-        const f = path.join(DIR, viaFfmpeg ? 'hasil-encode.mp4' : 'hasil-video.mp4');
+        const f = path.join(DIR, 'hasil-video.mp4');
         fs.writeFileSync(f, body);
         const o = spawnSync(ffmpeg, ['-hide_banner', '-i', f], { encoding: 'utf8' }).stderr;
         const d = o.match(/Duration: (\d+):(\d+):([\d.]+)/)!;
         assert.ok(Math.abs(Number(d[3]) - 2) <= 0.15, `duration ${d[0]}`);
         assert.match(o, /Video: h264 .*360x640/);
         assert.match(o, /Audio: aac/);
-        assert.ok(!fs.existsSync(path.join(DIR, 'tugas-encode', job, 'audio.f32')), 'the audio of the encode was left behind');
       } finally {
         await svc3.stop();
       }
-      });
+    });
     assert.ok(asked.length > 0 && asked.length < 400, `render page files fetched: ${asked.length} (on demand, not everything)`);
   } finally {
     await service.stop();

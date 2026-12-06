@@ -13,8 +13,7 @@ import { VERSION } from '../../config/version.js';
 import { Connection } from '../../engine/connection.js';
 import { createHandler } from '../../engine/handler.js';
 import { pair } from '../../engine/pairing.js';
-import { checkChrome, checkConnected, gpuName, hasNvidia, prepareChrome, renderHelp } from '../../render/chrome.js';
-import { findEncoder } from '../../render/encoder.js';
+import { checkChrome, checkConnected, gpuName, prepareChrome, renderHelp } from '../../render/chrome.js';
 import { chromeHp } from '../../render/chromeHp.js';
 import { prepareFfmpeg } from '../../render/ffmpeg.js';
 import { createJobRunner, type JobRunner } from '../../render/job.js';
@@ -27,7 +26,7 @@ import { log } from '../../ui/log.js';
 import { color } from '../../ui/theme.js';
 import { bytes, seconds, table } from '../../util/format.js';
 import { openOnPhone, openUrl, PAIRING_LINK } from '../../util/open.js';
-import { isAndroid, isColab, onPath } from '../../util/which.js';
+import { isAndroid, isColab } from '../../util/which.js';
 import { linuxChromiumReady, watchOpenRequests } from '../../agent/linux.js';
 import { ptySupported } from '../../agent/terminal.js';
 import type { Args } from '../args.js';
@@ -294,8 +293,6 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
       }
       if (!info.avc) throw new Error(t('render.noH264', { chrome: info.version }));
       await page.prepare();
-      // --ffmpeg-encode (experimental): Chrome draws, ffmpeg encodes (NVENC on an NVIDIA GPU, else x264)
-      const encoder = s.ffmpegEncode && hpMode !== 'chrome' ? await findEncoder(ffmpeg, { nvidia: hasNvidia(), system: onPath('ffmpeg') }) : null;
       runner = createJobRunner({
         chrome,
         ffmpeg,
@@ -303,13 +300,11 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
         gpu: s.gpu,
         transparent: info.transparent,
         note: (m) => log.detail(m),
-        encoder,
         ...(hpMode === 'chrome' ? { connect: async () => (await chromeHp(hpOptions())).endpoint } : {}),
       });
       runner.setPort(service.port);
-      // Linux + NVIDIA with --gpu: the web shows which GPU draws ("Chrome 158 · GPU Tesla T4"), and the encoder
-      const encodeTag = encoder ? ` · encode ${encoder.codec === 'h264_nvenc' ? 'NVENC' : 'x264'}` : '';
-      Object.assign(capabilities, { render: true, chrome: `${info.gpu ? `${info.version} · GPU ${gpuName(info.gpu)}` : info.version}${encodeTag}`, transparan: info.transparent });
+      // Linux + NVIDIA with --gpu: the web shows which GPU draws ("Chrome 158 · GPU Tesla T4")
+      Object.assign(capabilities, { render: true, chrome: info.gpu ? `${info.version} · GPU ${gpuName(info.gpu)}` : info.version, transparan: info.transparent });
       delete capabilities.renderGalat;
       delete capabilities.renderSaran;
       engineConn.setInfo({ kemampuan: capabilities });
@@ -317,8 +312,6 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
       log.ok(t('render.ready', { chrome: info.version, extra: info.transparent ? '' : t('render.noAlpha') }));
       if (info.gpu) log.ok(t('render.gpuOn', { name: gpuName(info.gpu) }));
       else if (info.gpu === '') log.warn(t('render.gpuNotReached'));
-      if (encoder) log.ok(t(encoder.codec === 'h264_nvenc' ? 'render.encodeNvenc' : 'render.encodeX264'));
-      else if (s.ffmpegEncode && hpMode !== 'chrome') log.warn(t('render.encodeNone'));
     } catch (e) {
       const message = (e as Error).message;
       renderNote = message.slice(0, 120);
