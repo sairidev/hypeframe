@@ -7,7 +7,7 @@ import { get as httpGet } from 'node:http';
 import { projectDir } from '../config/paths.js';
 import { writeHelpers } from './linux.js';
 import { t } from '../ui/locale.js';
-import { AcpProcess, agentSpawn, type AuthMethod } from './acp.js';
+import { AcpProcess, agentSpawn, RpcError, type AuthMethod } from './acp.js';
 import { agentEnv, forgetAgentSecrets, readInstalled, saveAgentEnv, setReady, type InstalledAgent } from './store.js';
 
 export interface LoginIo {
@@ -57,22 +57,47 @@ async function keyFromShell(name: string, io: LoginIo): Promise<string | null> {
 }
 
 
-/** true when the agent can open a session with the saved login. */
-export async function checkReady(id: string): Promise<boolean> {
+/**
+ * Why an agent could not open a session, in its own words: its error (with the error's data), and the last lines it
+ * printed when the error says little. Long token-like strings are cut out; short enough for one line on the web.
+ */
+export function whyNotReady(e: unknown, stderr = ''): string {
+  let why = e instanceof Error ? e.message : String(e ?? '');
+  if (e instanceof RpcError && e.data !== undefined && e.data !== null) {
+    const d = typeof e.data === 'string' ? e.data : JSON.stringify(e.data);
+    if (d && d !== '{}' && !why.includes(d)) why += ` (${d})`;
+  }
+  const tail = lastLines(stderr.replace(ANSI, ''));
+  if (tail && (!why.trim() || /^(internal error|agent stopped)/i.test(why))) why = why.trim() ? `${why}: ${tail}` : tail;
+  return why
+    // (not '/': file paths in the reason, like the settings file an agent names, must stay readable)
+    .replace(/[A-Za-z0-9_\-.=+]{40,}/g, '…')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 300);
+}
+
+/** Whether the agent can open a session with the saved login, and if not, why (see whyNotReady). */
+export async function checkAgent(id: string): Promise<{ ok: boolean; why?: string }> {
   const a = readInstalled().find((x) => x.id === id);
-  if (!a) return false;
+  if (!a) return { ok: false, why: 'Agen belum dipasang di mesin ini.' };
   const proc = new AcpProcess();
   try {
     await proc.start(a, projectDir('_cek'), agentEnv(id));
     await proc.request('session/new', { cwd: projectDir('_cek'), mcpServers: [] }, 90_000);
     setReady(id, true);
-    return true;
-  } catch {
+    return { ok: true };
+  } catch (e) {
     setReady(id, false);
-    return false;
+    return { ok: false, why: whyNotReady(e, proc.stderr) };
   } finally {
     await proc.stop();
   }
+}
+
+/** true when the agent can open a session with the saved login. */
+export async function checkReady(id: string): Promise<boolean> {
+  return (await checkAgent(id)).ok;
 }
 
 const isKey = (m: AuthMethod) => m.type === 'env_var' || !!m.varName;
@@ -291,8 +316,9 @@ class RemoteLogin {
   private async finish() {
     if (this.ended) return;
     this.state = { ...this.state, tahap: 'cek' };
-    const ok = await checkReady(this.id);
-    this.end(ok ? { tahap: 'selesai' } : { tahap: 'gagal', pesan: 'Masuk selesai, tapi agen belum bisa membuka obrolan. Coba lagi.' });
+    const r = await checkAgent(this.id);
+    // the agent's own reason goes to the web: "try again" alone left the user guessing (Antigravity on Colab)
+    this.end(r.ok ? { tahap: 'selesai' } : { tahap: 'gagal', pesan: `Masuk selesai, tapi agen belum bisa membuka obrolan.${r.why ? ` Kata agen: ${r.why}` : ' Coba lagi.'}`.slice(0, 400) });
   }
 
   private fail(pesan: string) {

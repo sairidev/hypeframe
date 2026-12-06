@@ -3,6 +3,18 @@
 All notable changes to the `hypeframe` npm package. Versions follow [semver](https://semver.org); before 1.0 a minor
 version may change commands.
 
+## 0.12.2 — 2026-12-06
+
+### Added
+
+- `hypeframe agent check <id>` opens a test chat with an agent the way HypeFrame Web does and prints why it cannot,
+  in the agent's own words (for Google Colab: `!hypeframe agent check antigravity`).
+
+### Changed
+
+- After signing in from HypeFrame Web, "signed in, but the agent cannot open a chat yet" now carries the agent's reason
+  (its error and, when that says little, its last lines) instead of only "try again". Long token-like strings are cut.
+
 ## 0.12.1 — 2026-12-06
 
 ### Fixed

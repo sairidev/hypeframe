@@ -7,6 +7,7 @@
 //   FAKE_KIND   kind of the in-folder permission: "edit" (default, "Edit a.txt") or "execute" ("echo halo")
 //   FAKE_DUMP   file to write the session's mcpServers to (web e2e: call the HypeFrame tool route outside a turn)
 //   FAKE_HANG   "init" or "new": never answer initialize / session/new (a stuck agent)
+//   FAKE_NEWFAIL  session/new answers an error with this message (data { reason: "uji" }) after printing a stderr line
 //   FAKE_MODE   current mode in session/new results (modes: default, acceptEdits, bypassPermissions); set_mode is
 //               echoed back as a current_mode_update
 //   FAKE_LOAD   "1": supports session/load (replays one message; loads are counted in the prompt result)
@@ -142,6 +143,10 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
   if (m.method === 'session/set_config_option') return send({ id: m.id, result: { configOptions: config(m.params.configId === 'thought_level' ? m.params.value : 'low') } });
   if (m.method === 'session/new') {
     if (process.env.FAKE_HANG === 'new') return;
+    if (process.env.FAKE_NEWFAIL) {
+      process.stderr.write('agen palsu: sesi ditolak\n');
+      return send({ id: m.id, error: { code: -32603, message: process.env.FAKE_NEWFAIL, data: { reason: 'uji' } } });
+    }
     if (process.env.FAKE_MCP_AT_NEW && m.params.mcpServers?.[0]) {
       const r = await listMcp(m.params.mcpServers[0]);
       fs.writeFileSync(process.env.FAKE_MCP_AT_NEW, JSON.stringify((r?.result?.tools ?? []).map((t) => t.name)));

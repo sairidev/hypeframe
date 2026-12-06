@@ -200,6 +200,7 @@ engine directly. Every menu item is also a command:
 | `hypeframe report` | Write a problem report (versions, settings, recent log) with tokens masked |
 | `hypeframe update` | Update to the latest version (runs the installer again, or `npm i -g hypeframe@latest` for an npm install) |
 | `hypeframe agent list` | AI agents on this machine and whether they are ready |
+| `hypeframe agent check <id>` | Open a test chat with an agent and say why it cannot (e.g. `antigravity`), in the agent's own words |
 | `hypeframe agent add\|login\|remove <id>` | Install an agent and log in with your own account (`antigravity-acp`, `codex-acp`, `opencode`), log in again, or remove it. An agent you already installed yourself is used as it is; `--download` takes the official download anyway |
 
 | Option | Meaning |

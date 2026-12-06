@@ -6,7 +6,7 @@ import { watchOpenRequests } from '../../agent/linux.js';
 import { openOnPhone } from '../../util/open.js';
 import { isAndroid } from '../../util/which.js';
 import { runningPid } from '../../config/lock.js';
-import { checkReady, loginAgent, logoutAgent, type LoginIo } from '../../agent/login.js';
+import { checkAgent, checkReady, loginAgent, logoutAgent, type LoginIo } from '../../agent/login.js';
 import { OPENCODE, fetchApiModels, opencodeApi, removeOpencodeApi, saveOpencodeApi } from '../../agent/opencode.js';
 import { fetchRegistry, isSupported, SUPPORTED_AGENTS } from '../../agent/registry.js';
 import { readInstalled, removeAgent } from '../../agent/store.js';
@@ -172,8 +172,17 @@ export async function agentCommand(args: Args) {
   const [sub, raw] = args.rest;
   const id = raw ? resolveAgentId(raw) : raw;
   if (!sub || sub === 'list') return listAgents();
-  if (!id) return log.error('hypeframe agent add|login|logout|remove <id>');
+  if (!id) return log.error('hypeframe agent add|login|check|logout|remove <id>');
   if (sub === 'add') return void (await addAgent(id, args.flags.download === true, args.flags.noLogin !== true));
+  // opens a chat the way the web does and says why not (Google Colab: no terminal, the reason was invisible)
+  if (sub === 'check') {
+    if (agentState(id) === 'none') return log.error(t('agent.notInstalledYet', { name: agentName(id) }));
+    log.info(t('agent.checking', { name: agentName(id) }));
+    const r = await checkAgent(id);
+    if (r.ok) return log.ok(t('agent.checkOk', { name: agentName(id) }));
+    process.exitCode = 1;
+    return log.warn(t('agent.checkFailed', { name: agentName(id), why: r.why || '?' }));
+  }
   if (sub === 'login') {
     if (agentState(id) === 'none') return log.error(t('agent.notInstalledYet', { name: agentName(id) }));
     return void (await loginOne(id));
@@ -186,7 +195,7 @@ export async function agentCommand(args: Args) {
     removeAgent(id);
     return log.ok(t('agent.removed', { name: agentName(id) }));
   }
-  log.error('hypeframe agent list|add|login|logout|remove codex|antigravity|opencode');
+  log.error('hypeframe agent list|add|login|check|logout|remove codex|antigravity|opencode');
 }
 
 /** ✦ AI assistant submenu: each agent with its state and the account it uses; plain actions; removing asks first. */

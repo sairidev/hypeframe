@@ -175,6 +175,7 @@ menyala. Setiap pilihan menu juga ada sebagai perintah:
 | `hypeframe report` | Buat laporan masalah (versi, pengaturan, log terbaru) dengan token disamarkan |
 | `hypeframe update` | Perbarui ke versi terbaru (menjalankan pemasang lagi, atau `npm i -g hypeframe@latest` untuk pemasangan npm) |
 | `hypeframe agent list` | Agen AI di komputer ini dan apakah sudah siap |
+| `hypeframe agent check <id>` | Coba buka obrolan dengan agen dan tunjukkan alasannya kalau gagal (mis. `antigravity`), dengan kata-kata agennya sendiri |
 | `hypeframe agent add\|login\|remove <id>` | Pasang agen lalu masuk dengan akunmu sendiri (`antigravity-acp`, `codex-acp`, `opencode`), masuk akun lagi, atau lepas. Agen yang sudah kamu pasang sendiri dipakai apa adanya; `--download` tetap mengambil unduhan resmi |
 
 | Pilihan | Arti |
