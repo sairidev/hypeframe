@@ -11,7 +11,7 @@ import type { IncomingMessage } from 'node:http';
 import path from 'node:path';
 import puppeteer, { type Browser, type Page } from 'puppeteer-core';
 import { EngineError, JOB_ID } from '../../../protocol/src/index.js';
-import { chromePipe, chromePlatformArgs, softwareGpuArgs } from './chrome.js';
+import { chromePipe, chromePlatformArgs, gpuArgs, softwareGpuArgs } from './chrome.js';
 import type { RenderPage, Route } from './page.js';
 import type { Renderer, RenderTask } from './service.js';
 
@@ -124,8 +124,9 @@ export function createJobRunner(o: { chrome: string; ffmpeg: string; page: Rende
           args: [
             '--no-first-run', '--mute-audio', '--disable-extensions', '--disable-background-networking', '--disable-sync',
             '--metrics-recording-only', '--autoplay-policy=no-user-gesture-required', '--disable-dev-shm-usage',
-            ...(gpu ? [] : softwareGpuArgs),
-            '--enable-unsafe-webgpu', ...(gpu ? [] : ['--use-webgpu-adapter=swiftshader']), '--enable-features=Vulkan',
+            // software, the system GPU, or (Linux + NVIDIA) the way to the GPU the Chrome check found
+            ...gpuArgs(gpu),
+            '--enable-unsafe-webgpu', ...(gpuArgs(gpu) === softwareGpuArgs ? ['--use-webgpu-adapter=swiftshader'] : []), '--enable-features=Vulkan',
             '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1',
             ...chromePlatformArgs(),
           ],

@@ -299,9 +299,85 @@ export interface ChromeInfo {
   transparent: boolean;
   /** Android: the fallback flags this phone's Chromium needed ("pipe" = no DevTools socket; empty: none) */
   extra?: string[];
+  /** what draws WebGL in this Chrome (e.g. "ANGLE (NVIDIA, Vulkan 1.3 (NVIDIA Tesla T4 …))" or "… SwiftShader …") */
+  renderer?: string;
+  /** Linux with an NVIDIA GPU and --gpu: the GPU renders use (its renderer name), or '' when Chrome could not reach it */
+  gpu?: string;
 }
 
-export const softwareGpuArgs = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+export const softwareGpuArgs: readonly string[] = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+
+/**
+ * Ways to reach an NVIDIA GPU from headless Chrome on a Linux server without a screen (Google Colab T4/L4/A100):
+ * ANGLE on Vulkan (needs NVIDIA's Vulkan driver; the Colab notebook sets it up), then ANGLE on EGL. Tried in turn with
+ * --gpu; the first whose WebGL renderer is the GPU itself (not SwiftShader / llvmpipe) is remembered in
+ * <data>/chrome-gpu.json and used for every render. Video encoding stays on the CPU either way (Chrome on Linux has no
+ * NVIDIA encoder); the GPU speeds up drawing (WebGL, 3D, shaders, heavy effects).
+ */
+export const NVIDIA_WAYS: readonly (readonly string[])[] = [
+  ['--use-angle=vulkan', '--enable-features=Vulkan', '--disable-vulkan-surface', '--ignore-gpu-blocklist', '--enable-gpu-rasterization'],
+  ['--use-gl=angle', '--use-angle=gl-egl', '--ignore-gpu-blocklist', '--enable-gpu-rasterization'],
+];
+/** An NVIDIA driver is loaded on this Linux machine (a Colab GPU runtime, a GPU server). */
+export const hasNvidia = (): boolean => process.platform === 'linux' && (fs.existsSync('/proc/driver/nvidia/version') || fs.existsSync('/dev/nvidia0'));
+const gpuFile = () => path.join(dataDir(), 'chrome-gpu.json');
+const sameArgs = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+/** The remembered way to the NVIDIA GPU; only a way from NVIDIA_WAYS (the file never adds anything else to Chrome's command line). */
+export function savedGpuWay(): readonly string[] | null {
+  try {
+    const j = JSON.parse(fs.readFileSync(gpuFile(), 'utf8'));
+    const args = Array.isArray(j.args) ? (j.args as unknown[]).map(String) : null;
+    return args ? (NVIDIA_WAYS.find((w) => sameArgs(w, args)) ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+function saveGpuWay(way: readonly string[] | null) {
+  try {
+    if (way) fs.writeFileSync(gpuFile(), JSON.stringify({ args: way }));
+    else fs.rmSync(gpuFile(), { force: true });
+  } catch {
+    // not remembered: the next check tries again
+  }
+}
+/** A short GPU name from a WebGL renderer ("ANGLE (NVIDIA, Vulkan 1.3 (NVIDIA Tesla T4 (0x1EB8)), NVIDIA)" -> "Tesla T4"). */
+export function gpuName(renderer: string): string {
+  const m = renderer.match(/((?:Tesla|GeForce|Quadro|RTX)\s[^,()]+|\b[ALHT]\d{1,3}\b[^,()]*)/i);
+  return (m ? m[1] : renderer).trim().slice(0, 40);
+}
+/** A software WebGL renderer: the GPU was not reached. */
+export const softwareRenderer = (r = '') => !r.trim() || /swiftshader|llvmpipe|softpipe|lavapipe|software|basic render/i.test(r);
+
+/**
+ * Chrome's GPU arguments for renders: software (SwiftShader) unless the GPU is on. With the GPU on: the system's own GPU
+ * path (laptops, desktops), or on Linux with an NVIDIA GPU the remembered way to it, software when none worked.
+ */
+export function gpuArgs(gpu: boolean, nvidia = hasNvidia(), android = isAndroid()): readonly string[] {
+  if (!gpu) return softwareGpuArgs;
+  if (android || !nvidia) return [];
+  return savedGpuWay() ?? softwareGpuArgs;
+}
+
+/**
+ * Try each way to the NVIDIA GPU (the remembered one first) with `attempt` (a Chrome check with those flags); the first
+ * whose renderer is not software is remembered and returned with `gpu` = its renderer. None: forgotten, null.
+ */
+export async function probeGpu(attempt: (way: readonly string[]) => Promise<ChromeInfo>): Promise<ChromeInfo | null> {
+  const saved = savedGpuWay();
+  for (const way of [...(saved ? [saved] : []), ...NVIDIA_WAYS.filter((w) => w !== saved)]) {
+    try {
+      const info = await attempt(way);
+      if (!softwareRenderer(info.renderer)) {
+        if (way !== saved) saveGpuWay(way);
+        return { ...info, gpu: info.renderer ?? '' };
+      }
+    } catch {
+      // this way does not start or does not draw: the next one
+    }
+  }
+  saveGpuWay(null);
+  return null;
+}
 
 // Runs inside Chrome; plain JavaScript text so no bundler or transpiler helper ends up in the page.
 const TRY_ENCODER = `async (c) => {
@@ -324,7 +400,13 @@ const TRY_ENCODER = `async (c) => {
  * What this Chrome can do for HypeFrame renders, launched with the same GPU arguments as a render. The motion engine
  * waits forever when handed a transparent clip on a Chrome without VP9 alpha, so the engine must know up front.
  */
-export async function checkChrome(chrome: string, { gpu = false, android = isAndroid(), selfCheck = chromeSelfCheck } = {}): Promise<ChromeInfo> {
+export async function checkChrome(chrome: string, { gpu = false, android = isAndroid(), selfCheck = chromeSelfCheck, nvidia = hasNvidia() } = {}): Promise<ChromeInfo> {
+  // Linux with an NVIDIA GPU and --gpu (Google Colab GPU runtimes): find a way to the GPU; none: renders in software
+  if (gpu && nvidia && !android) {
+    const found = await probeGpu((way) => checkOnce(chrome, true, [...chromePlatformArgs(false), ...way]));
+    if (found) return found;
+    return { ...(await checkOnce(chrome, false, chromePlatformArgs(false))), gpu: '' };
+  }
   try {
     return await probeChrome(async (cara) => ({ ...(await checkOnce(chrome, gpu, android ? [...ANDROID_ARGS, ...cara.args] : chromePlatformArgs(false), cara.pipe)), extra: [...cara.args, ...(cara.pipe ? ['pipe'] : [])] }), android);
   } catch (e) {
@@ -344,6 +426,7 @@ async function checkOnce(chrome: string, gpu: boolean, platformArgs: string[], p
   let b: Awaited<ReturnType<typeof puppeteer.launch>>;
   try {
     b = await puppeteer.launch({ executablePath: chrome, headless: true, pipe, protocolTimeout: 60_000, args: ['--no-first-run', '--disable-extensions', ...(gpu ? [] : softwareGpuArgs), ...platformArgs] });
+    // (gpu here = no software flags: the caller passes the way to the GPU in platformArgs when there is one)
   } catch (e) {
     srv.close();
     throw e;
@@ -375,8 +458,18 @@ async function testEncoders(b: PBrowser, p: Page, port: number): Promise<ChromeI
     version: (await b.version()).replace(/^[^/]*\//, ''),
     avc: await attempt({ codec: 'avc1.42001f', width: 320, height: 568, bitrate: 1e6, framerate: 30 }),
     transparent: await attempt({ codec: 'vp09.00.10.08', width: 320, height: 568, bitrate: 1e6, framerate: 30, alpha: 'keep' }),
+    renderer: String(await p.evaluate(WEBGL_RENDERER).catch(() => '')).slice(0, 160),
   };
 }
+
+// Runs inside Chrome: the name of what draws WebGL (the GPU, or SwiftShader / llvmpipe in software). Plain JavaScript text.
+const WEBGL_RENDERER = `(() => {
+  const c = document.createElement('canvas');
+  const g = c.getContext('webgl2') || c.getContext('webgl');
+  if (!g) return '';
+  const d = g.getExtension('WEBGL_debug_renderer_info');
+  return String(d ? g.getParameter(d.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER));
+})()`;
 
 /**
  * The same check on a Chrome that is already running (the phone's Chrome, over its forwarded DevTools): one new tab,

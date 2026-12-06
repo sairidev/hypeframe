@@ -13,7 +13,7 @@ import { VERSION } from '../../config/version.js';
 import { Connection } from '../../engine/connection.js';
 import { createHandler } from '../../engine/handler.js';
 import { pair } from '../../engine/pairing.js';
-import { checkChrome, checkConnected, prepareChrome, renderHelp } from '../../render/chrome.js';
+import { checkChrome, checkConnected, gpuName, prepareChrome, renderHelp } from '../../render/chrome.js';
 import { chromeHp } from '../../render/chromeHp.js';
 import { prepareFfmpeg } from '../../render/ffmpeg.js';
 import { createJobRunner, type JobRunner } from '../../render/job.js';
@@ -303,12 +303,15 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
         ...(hpMode === 'chrome' ? { connect: async () => (await chromeHp(hpOptions())).endpoint } : {}),
       });
       runner.setPort(service.port);
-      Object.assign(capabilities, { render: true, chrome: info.version, transparan: info.transparent });
+      // Linux + NVIDIA with --gpu: the web shows which GPU draws ("Chrome 158 · GPU Tesla T4")
+      Object.assign(capabilities, { render: true, chrome: info.gpu ? `${info.version} · GPU ${gpuName(info.gpu)}` : info.version, transparan: info.transparent });
       delete capabilities.renderGalat;
       delete capabilities.renderSaran;
       engineConn.setInfo({ kemampuan: capabilities });
       engineConn.news('status', { kemampuan: capabilities });
       log.ok(t('render.ready', { chrome: info.version, extra: info.transparent ? '' : t('render.noAlpha') }));
+      if (info.gpu) log.ok(t('render.gpuOn', { name: gpuName(info.gpu) }));
+      else if (info.gpu === '') log.warn(t('render.gpuNotReached'));
     } catch (e) {
       const message = (e as Error).message;
       renderNote = message.slice(0, 120);

@@ -47,6 +47,8 @@ const id = {
   'engine.stopped': 'Mesin berhenti.',
 
   'render.ready': 'Render siap (Chrome {chrome}{extra}).',
+  'render.gpuOn': 'Gambar video memakai GPU: {name} (encode video tetap di CPU).',
+  'render.gpuNotReached': 'Ada GPU NVIDIA, tetapi Chrome tidak bisa memakainya; render tetap jalan dengan CPU. Di Google Colab: centang pakai_gpu di sel 3 (sel 5 menguji GPU dan menunjukkan sebabnya).',
   'render.noAlpha': '; klip transparan dibuat di tempat lain',
   'render.notYet': 'Render di mesin ini belum bisa: {reason}. Mesin tetap tersambung; dicoba lagi 10 menit lagi.',
   'render.noH264': 'Chrome {chrome} tidak bisa membuat video H.264',
@@ -372,6 +374,8 @@ const en: Record<Key, string> = {
   'engine.stopped': 'Engine stopped.',
 
   'render.ready': 'Render ready (Chrome {chrome}{extra}).',
+  'render.gpuOn': 'Drawing uses the GPU: {name} (video encoding stays on the CPU).',
+  'render.gpuNotReached': 'An NVIDIA GPU is here, but Chrome cannot use it; renders run on the CPU. On Google Colab: tick pakai_gpu in cell 3 (cell 5 tests the GPU and shows why).',
   'render.noAlpha': '; transparent clips are made elsewhere',
   'render.notYet': 'Rendering is not available yet: {reason}. The engine stays connected; retrying in 10 minutes.',
   'render.noH264': 'Chrome {chrome} cannot encode H.264 video',

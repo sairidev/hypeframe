@@ -8,7 +8,7 @@ import { cacheDir } from '../../config/paths.js';
 import { readSettings, renderHpMode, resolveSettings, saveSettings } from '../../config/settings.js';
 import { chromeHp } from '../../render/chromeHp.js';
 import { linuxChromiumReady } from '../../agent/linux.js';
-import { checkChrome, chromePipe, chromePlatformArgs, errorText, prepareChrome, softwareGpuArgs } from '../../render/chrome.js';
+import { checkChrome, chromePipe, chromePlatformArgs, errorText, gpuArgs, hasNvidia, prepareChrome } from '../../render/chrome.js';
 import { isAndroid } from '../../util/which.js';
 import { t } from '../../ui/locale.js';
 import { log } from '../../ui/log.js';
@@ -84,6 +84,12 @@ export async function bench(args: Args) {
   // Android: find the way this phone's Chromium starts (pipe instead of the DevTools socket, safer flags) before the
   // test, the same check the engine runs at start; without it the test used the plain way and stopped at
   // "socket hang up" (photo 2026-12-03)
+  // Linux with an NVIDIA GPU and --gpu (Google Colab): find the way to the GPU first and say which GPU draws
+  if (s.gpu && hasNvidia() && !isAndroid()) {
+    const info = await checkChrome(chrome, { gpu: true });
+    if (info.gpu) log.ok(t('render.gpuOn', { name: info.gpu }));
+    else log.warn(t('render.gpuNotReached'));
+  }
   if (isAndroid()) {
     try {
       await checkChrome(chrome, { gpu: s.gpu });
@@ -100,7 +106,7 @@ export async function bench(args: Args) {
     headless: true,
     pipe: chromePipe(),
     protocolTimeout: 300_000,
-    args: ['--no-first-run', '--disable-extensions', ...(s.gpu ? [] : softwareGpuArgs), ...chromePlatformArgs()],
+    args: ['--no-first-run', '--disable-extensions', ...gpuArgs(s.gpu), ...chromePlatformArgs()],
   });
   return measure(b, false);
 }

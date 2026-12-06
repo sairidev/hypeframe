@@ -3,6 +3,19 @@
 All notable changes to the `hypeframe` npm package. Versions follow [semver](https://semver.org); before 1.0 a minor
 version may change commands.
 
+## 0.12.0 — 2026-12-06
+
+### Added
+
+- **GPU on Linux servers with NVIDIA (experimental, for Google Colab T4/L4/A100).** With `--gpu` the engine tries
+  ways for headless Chrome to reach the GPU (ANGLE on Vulkan, then on EGL), checks which one actually draws WebGL on
+  the GPU (not SwiftShader / llvmpipe), remembers it (`chrome-gpu.json`, known flags only) and renders with it; when
+  none works renders stay in software. `hypeframe start` and `hypeframe bench` say which GPU draws, and the web shows
+  "Chrome 158 · GPU Tesla T4". Video encoding stays on the CPU (Chrome on Linux has no NVIDIA encoder), so 3D, WebGL
+  and heavy effects gain the most.
+- Notebook `colab/HypeFrame.ipynb`: *pakai_gpu* in cell 3 (sets up NVIDIA's Vulkan/EGL driver of the runtime) and a new
+  cell **5. Tes kecepatan** that compares CPU and GPU.
+
 ## 0.11.1 — 2026-12-06
 
 ### Added
