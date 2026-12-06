@@ -45,6 +45,7 @@ function help() {
   ];
   const flags: [string, string][] = [
     ['--gpu', t('help.gpu')],
+    ['--ffmpeg-encode', t('help.ffmpegEncode')],
     ['--name <name>', t('help.name')],
     ['--no-browser', t('help.noBrowser')],
     ['--language id|en|auto', t('help.language')],

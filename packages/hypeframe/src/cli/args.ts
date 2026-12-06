@@ -17,6 +17,8 @@ export interface Args {
     download?: boolean;
     /** `agent add --no-login`: install only; sign in later from HypeFrame Web (Google Colab: no terminal to sign in) */
     noLogin?: boolean;
+    /** `--ffmpeg-encode` (experimental): Chrome draws, ffmpeg encodes (NVIDIA NVENC when there is one, else x264) */
+    ffmpegEncode?: boolean;
   };
 }
 
@@ -38,6 +40,7 @@ const SWITCH = new Map([
   ['-v', 'version'],
   ['--download', 'download'],
   ['--no-login', 'noLogin'],
+  ['--ffmpeg-encode', 'ffmpegEncode'],
 ] as const);
 const ALIAS: Record<string, string> = { keluar: 'logout', masuk: 'login', mulai: 'start', bantuan: 'help' };
 
@@ -60,6 +63,10 @@ export function parseArgs(argv: string[]): Args {
     }
     if (a === '--no-gpu') {
       out.flags.gpu = false;
+      continue;
+    }
+    if (a === '--no-ffmpeg-encode') {
+      out.flags.ffmpegEncode = false;
       continue;
     }
     if (out.command === null && !a.startsWith('-')) out.command = ALIAS[a] ?? a;

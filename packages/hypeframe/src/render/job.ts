@@ -12,6 +12,7 @@ import path from 'node:path';
 import puppeteer, { type Browser, type Page } from 'puppeteer-core';
 import { EngineError, JOB_ID } from '../../../protocol/src/index.js';
 import { chromePipe, chromePlatformArgs, gpuArgs, softwareGpuArgs } from './chrome.js';
+import { EncodeSession, type Encoder } from './encoder.js';
 import type { RenderPage, Route } from './page.js';
 import type { Renderer, RenderTask } from './service.js';
 
@@ -56,7 +57,10 @@ interface Running {
   key: string;
   task: RenderTask;
   progress: (percent: number, stage?: string) => void;
-  finish: (r: { error?: string; audio?: string }) => void;
+  /** `encoded`: ffmpeg wrote the final MP4 itself (--ffmpeg-encode), nothing to convert */
+  finish: (r: { error?: string; audio?: string; encoded?: string }) => void;
+  /** --ffmpeg-encode: the frames the page hands over go into this ffmpeg */
+  enc?: EncodeSession;
 }
 
 export interface JobRunner {
@@ -71,8 +75,8 @@ export interface JobRunner {
  * closed, the forward redone). The tab may only reach this engine (every other request is blocked, like the
  * host-resolver rule of a Chrome of its own), is closed afterwards, and that Chrome is never closed.
  */
-export function createJobRunner(o: { chrome: string; ffmpeg: string; page: RenderPage; gpu?: boolean; transparent?: boolean; note?: (s: string) => void; connect?: () => Promise<string> }): JobRunner {
-  const { chrome, ffmpeg, page, gpu = false, transparent = true, note = () => undefined, connect } = o;
+export function createJobRunner(o: { chrome: string; ffmpeg: string; page: RenderPage; gpu?: boolean; transparent?: boolean; note?: (s: string) => void; connect?: () => Promise<string>; encoder?: Encoder | null }): JobRunner {
+  const { chrome, ffmpeg, page, gpu = false, transparent = true, note = () => undefined, connect, encoder = null } = o;
   let port = 0;
   const running = new Map<string, Running>();
 
@@ -81,9 +85,11 @@ export function createJobRunner(o: { chrome: string; ffmpeg: string; page: Rende
     if (task.kind === 'klip' && task.transparent && !transparent) throw new Error(EngineError.NoTransparent);
     const key = crypto.randomBytes(16).toString('hex');
     let finish!: Running['finish'];
-    const finished = new Promise<{ error?: string; audio?: string }>((ok) => (finish = ok));
-    running.set(task.job, { key, task, progress, finish });
+    const finished = new Promise<{ error?: string; audio?: string; encoded?: string }>((ok) => (finish = ok));
     const clip = task.kind === 'klip';
+    // whole videos only: code clips are made by the motion engine (its own encoder, VP9 alpha for transparent ones)
+    const enc = encoder && !clip ? new EncodeSession(encoder, task.dir) : undefined;
+    running.set(task.job, { key, task, progress, finish, enc });
     const timer = setTimeout(() => finish({ error: EngineError.Timeout }), LIMIT_SECONDS * 1000);
     const abort = () => finish({ error: 'Dibatalkan.' });
     signal?.addEventListener('abort', abort);
@@ -136,9 +142,12 @@ export function createJobRunner(o: { chrome: string; ffmpeg: string; page: Rende
       }
       tab.on('pageerror', (e) => note(`page error ${task.job}: ${String((e as Error)?.message || e).slice(0, 300)}`));
       tab.on('console', (m) => void (m.type() === 'error' && note(`console ${task.job}: ${m.text().slice(0, 300)}`)));
-      await tab.goto(`http://127.0.0.1:${port}/render/render.html?job=${task.job}&kunci=${key}${clip ? '&jenis=klip' : ''}`, { waitUntil: 'load', timeout: 120_000 });
+      // encoder=mesin: the page hands its frames to this engine's ffmpeg (a render page without that mode ignores it
+      // and sends a finished MP4 as before)
+      await tab.goto(`http://127.0.0.1:${port}/render/render.html?job=${task.job}&kunci=${key}${clip ? '&jenis=klip' : ''}${enc ? '&encoder=mesin' : ''}`, { waitUntil: 'load', timeout: 120_000 });
       const result = await finished;
       if (result.error) throw new Error(result.error);
+      if (result.encoded) return { file: result.encoded, type: 'video/mp4' };
       progress(99, clip ? 'Menyelesaikan klip' : 'Menyelesaikan video');
       const raw = path.join(task.dir, 'mentah.mp4');
       const webm = clip && task.transparent;
@@ -149,6 +158,8 @@ export function createJobRunner(o: { chrome: string; ffmpeg: string; page: Rende
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener('abort', abort);
+      // a render that failed or was cancelled half-way leaves no ffmpeg behind (after success it has already ended)
+      enc?.kill();
       running.delete(task.job);
       if (connect) {
         // the phone's own Chrome stays open: only the render tab is closed
@@ -159,7 +170,7 @@ export function createJobRunner(o: { chrome: string; ffmpeg: string; page: Rende
     }
   };
 
-  const LOCAL = new RegExp(`^/lokal/(${JOB_ID.source.slice(1, -1)})/(proyek\\.json|klip\\.json|aset/([\\w-]+)|kemajuan|hasil|galat)$`);
+  const LOCAL = new RegExp(`^/lokal/(${JOB_ID.source.slice(1, -1)})/(proyek\\.json|klip\\.json|aset/([\\w-]+)|kemajuan|hasil|galat|encode/(?:mulai|audio|bingkai|selesai))$`);
 
   /** /render/* (the page) and /lokal/<job>/... (only for the render Chrome, needs the per-render key). */
   const route: Route = async (req, res, url) => {
@@ -187,6 +198,25 @@ export function createJobRunner(o: { chrome: string; ffmpeg: string; page: Rende
       const b = await readJson(req);
       r.finish({ error: String(b.pesan || 'Render gagal.').slice(0, 300) });
       return res.writeHead(204), res.end(), true;
+    }
+    if (m[2].startsWith('encode/')) {
+      // --ffmpeg-encode: settings, audio, frames and "done" from the page go into this render's ffmpeg
+      if (!r.enc || req.method !== 'POST') return res.writeHead(409), res.end(), true;
+      try {
+        if (m[2] === 'encode/mulai') r.enc.start(await readJson(req));
+        else if (m[2] === 'encode/audio') await r.enc.addAudio(req);
+        else if (m[2] === 'encode/bingkai') await r.enc.addFrame(req);
+        else r.finish({ encoded: await r.enc.finish() });
+        res.writeHead(204);
+        res.end();
+      } catch (e) {
+        const message = (e as Error).message.slice(0, 300);
+        // a broken encode ends the render with the reason (the page would otherwise go on sending frames)
+        if (m[2] !== 'encode/mulai') r.finish({ error: message });
+        res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' });
+        res.end(message);
+      }
+      return true;
     }
     await saveBody(req, path.join(r.task.dir, 'mentah.mp4'), 8 * 1073741824);
     r.finish({ audio: String(req.headers['x-kodek-audio'] || '') });

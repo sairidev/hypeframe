@@ -19,6 +19,8 @@ export interface Settings {
   renderHp?: 'browser' | 'chrome';
   /** the Wireless debugging port that worked last (it changes when Wireless debugging is turned on again) */
   chromeHpPort?: number;
+  /** experimental: Chrome draws the frames, ffmpeg encodes them (NVIDIA NVENC when there is one, else x264) */
+  ffmpegEncode?: boolean;
 }
 
 /** Phones: where videos are made (see Settings.renderHp). Elsewhere null: the engine starts its own Chrome. */
@@ -48,7 +50,7 @@ export function saveSettings(s: Settings) {
  * Effective values: flag > environment > settings.json > default. On Android the GPU is always off: Termux's
  * Chromium has no way to the phone's GPU, and without the software renderer flags it may not open pages at all.
  */
-export function resolveSettings(flags: { gateway?: string; web?: string; name?: string; gpu?: boolean } = {}, android = isAndroid()) {
+export function resolveSettings(flags: { gateway?: string; web?: string; name?: string; gpu?: boolean; ffmpegEncode?: boolean } = {}, android = isAndroid()) {
   const s = readSettings();
   const clean = (u: string) => u.replace(/\/+$/, '');
   return {
@@ -57,6 +59,8 @@ export function resolveSettings(flags: { gateway?: string; web?: string; name?: 
     // Colab's host name is a random id that changes every session: name the device after Colab instead
     name: (flags.name || s.name || (isColab() ? 'Google Colab' : os.hostname())).slice(0, 40),
     gpu: android ? false : (flags.gpu ?? s.gpu ?? false),
+    // (phones: the phone's Chrome or the web tab make the videos; nothing for ffmpeg to encode here)
+    ffmpegEncode: android ? false : (flags.ffmpegEncode ?? s.ffmpegEncode ?? false),
   };
 }
 

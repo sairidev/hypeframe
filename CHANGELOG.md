@@ -3,6 +3,20 @@
 All notable changes to the `hypeframe` npm package. Versions follow [semver](https://semver.org); before 1.0 a minor
 version may change commands.
 
+## 0.13.0 — 2026-12-06
+
+### Added
+
+- **Encoding outside Chrome (experimental): `--ffmpeg-encode`.** Chrome still draws every frame, but hands it over as
+  a JPEG and this engine's ffmpeg encodes the video: with NVIDIA's encoder (NVENC, `h264_nvenc`) when an NVIDIA GPU
+  and an ffmpeg that can use it are here (Google Colab T4/L4: Ubuntu's own ffmpeg can), otherwise x264 on the CPU.
+  Chrome on Linux cannot use NVIDIA's encoder at all. Measured on 2 CPUs at 1080p: drawing + Chrome's own H.264
+  encoder 3.3 fps, drawing + handing frames out 6.6 fps. Whole videos only (code clips keep the motion engine). The
+  output is H.264 (BT.709) + AAC like before. Needs the HypeFrame Web render page from 2026-12-06 on; an older page
+  ignores it and encodes in Chrome as before.
+- `hypeframe bench --ffmpeg-encode` measures both ways side by side.
+- Notebook `colab/HypeFrame.ipynb`: *encode_cepat* in cell 3, and cell 5 compares encoding in and outside Chrome.
+
 ## 0.12.2 — 2026-12-06
 
 ### Added

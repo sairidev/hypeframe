@@ -1,6 +1,6 @@
 {
   "name": "hypeframe",
-  "version": "0.12.2",
+  "version": "0.13.0",
   "description": "Local engine for HypeFrame Web: code clips, video renders and AI agents run on your own machine; the web is just the view.",
   "keywords": [
     "hypeframe",

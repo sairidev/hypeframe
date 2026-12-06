@@ -161,6 +161,49 @@ test('a real code clip renders on the engine', { skip: !RUN && 'HF_TEST_CHROME i
         await ext.close();
       }
     });
+    // a whole video (2 s, 360x640: a gradient circle, text, a 440 Hz tone), with Chrome's encoder or with ffmpeg's
+    for (const viaFfmpeg of [false, true])
+      await t.test(viaFfmpeg ? 'a whole video with --ffmpeg-encode: Chrome draws, ffmpeg (x264 here) encodes, audio kept' : 'a whole video, encoded in Chrome (every engine before 0.13): MP4 with audio', async () => {
+      const { findEncoder } = await import('../src/render/encoder.js');
+      const encoder = viaFfmpeg ? await findEncoder(ffmpeg, { nvidia: false }) : null;
+      if (viaFfmpeg) assert.equal(encoder?.codec, 'libx264');
+      const r3 = createJobRunner({ chrome, ffmpeg, page, transparent: info.transparent, encoder, note: (s) => notes.push(s) });
+      const svc3 = await createRenderService({ folder: path.join(DIR, viaFfmpeg ? 'tugas-encode' : 'tugas-video'), key: KEY, origin: WEB, renderer: r3.renderer, extraRoute: r3.route });
+      r3.setPort(svc3.port);
+      try {
+        // the project (2 s, 360x640: a gradient circle, text, a 440 Hz tone) was made with the web's own schema
+        const pkg = fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'proyek-video.json'));
+        const wav = spawnSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', '-f', 'wav', '-']).stdout;
+        const zip = makeZip([['proyek.json', pkg.toString()], ['aset/nada', wav]]);
+        const now = Date.now();
+        const b = Buffer.from(JSON.stringify({ job: `r_${crypto.randomBytes(8).toString('hex')}`, akun: 'lokal', detik: 2, w: 360, h: 640, fps: 30, menit: 0, maksMb: 100, buat: now, exp: now + 3600_000, jenis: 'video' })).toString('base64url');
+        const job = JSON.parse(Buffer.from(b, 'base64url').toString()).job as string;
+        const h = { authorization: `Bearer v1.${b}.${crypto.createHmac('sha256', KEY).update(`tiket.${b}`).digest('base64url')}` };
+        const L = `http://127.0.0.1:${svc3.port}`;
+        assert.equal((await fetch(`${L}/tugas`, { method: 'POST', headers: h })).status, 201);
+        await fetch(`${L}/tugas/${job}/potongan/0`, { method: 'PUT', headers: { ...h, 'x-sha256': sha(zip) }, body: new Uint8Array(zip) });
+        await fetch(`${L}/tugas/${job}/mulai`, { method: 'POST', headers: { ...h, 'content-type': 'application/json' }, body: JSON.stringify({ jumlah: 1, ukuran: zip.length, sha256: sha(zip) }) });
+        let s: Record<string, unknown> = {};
+        for (const end = Date.now() + 300_000; Date.now() < end; await sleep(500)) {
+          s = await (await fetch(`${L}/tugas/${job}`, { headers: h })).json();
+          if (['selesai', 'gagal', 'batal'].includes(String(s.status))) break;
+        }
+        assert.equal(s.status, 'selesai', JSON.stringify(s));
+        const body = Buffer.from(await (await fetch(`${L}/tugas/${job}/hasil`, { headers: h })).arrayBuffer());
+        // with --ffmpeg-encode made by this engine's x264 (its version string is in the stream); without it by Chrome
+        assert.equal(body.includes('x264 - core'), viaFfmpeg, viaFfmpeg ? 'the video was not encoded by ffmpeg' : 'the video was encoded by ffmpeg without --ffmpeg-encode');
+        const f = path.join(DIR, viaFfmpeg ? 'hasil-encode.mp4' : 'hasil-video.mp4');
+        fs.writeFileSync(f, body);
+        const o = spawnSync(ffmpeg, ['-hide_banner', '-i', f], { encoding: 'utf8' }).stderr;
+        const d = o.match(/Duration: (\d+):(\d+):([\d.]+)/)!;
+        assert.ok(Math.abs(Number(d[3]) - 2) <= 0.15, `duration ${d[0]}`);
+        assert.match(o, /Video: h264 .*360x640/);
+        assert.match(o, /Audio: aac/);
+        assert.ok(!fs.existsSync(path.join(DIR, 'tugas-encode', job, 'audio.f32')), 'the audio of the encode was left behind');
+      } finally {
+        await svc3.stop();
+      }
+      });
     assert.ok(asked.length > 0 && asked.length < 400, `render page files fetched: ${asked.length} (on demand, not everything)`);
   } finally {
     await service.stop();
