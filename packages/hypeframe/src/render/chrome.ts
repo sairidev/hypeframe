@@ -63,9 +63,18 @@ function saveCara(c: CaraChrome) {
   }
 }
 
-/** Extra Chrome arguments for this platform (Android: see ANDROID_ARGS, plus the flags that worked on this phone). */
-export function chromePlatformArgs(android = isAndroid()): string[] {
-  return android ? [...ANDROID_ARGS, ...savedCara().args] : [];
+/**
+ * Linux as root (Google Colab, Docker, a VPS logged in as root): Chrome refuses to start there without --no-sandbox
+ * ("Running as root without --no-sandbox is not supported"), and such machines often have a tiny /dev/shm. Render pages
+ * stay locked to 127.0.0.1 by the host resolver rules and request filter either way.
+ */
+const ROOT_ARGS = ['--no-sandbox', '--disable-dev-shm-usage'];
+export const runsAsRoot = (platform: string = process.platform, uid: number | undefined = process.getuid?.()) => platform === 'linux' && uid === 0;
+
+/** Extra Chrome arguments for this platform (Android: see ANDROID_ARGS, plus the flags that worked on this phone; Linux as root: ROOT_ARGS). */
+export function chromePlatformArgs(android = isAndroid(), root = runsAsRoot()): string[] {
+  if (android) return [...ANDROID_ARGS, ...savedCara().args];
+  return root ? [...ROOT_ARGS] : [];
 }
 /** Talk to Chrome over a pipe instead of the DevTools socket (Android, when that is what worked). */
 export function chromePipe(android = isAndroid()): boolean {
@@ -317,7 +326,7 @@ const TRY_ENCODER = `async (c) => {
  */
 export async function checkChrome(chrome: string, { gpu = false, android = isAndroid(), selfCheck = chromeSelfCheck } = {}): Promise<ChromeInfo> {
   try {
-    return await probeChrome(async (cara) => ({ ...(await checkOnce(chrome, gpu, android ? [...ANDROID_ARGS, ...cara.args] : [], cara.pipe)), extra: [...cara.args, ...(cara.pipe ? ['pipe'] : [])] }), android);
+    return await probeChrome(async (cara) => ({ ...(await checkOnce(chrome, gpu, android ? [...ANDROID_ARGS, ...cara.args] : chromePlatformArgs(false), cara.pipe)), extra: [...cara.args, ...(cara.pipe ? ['pipe'] : [])] }), android);
   } catch (e) {
     if (!android) throw e;
     // every way failed on this phone: what Chrome says when started on its own goes first (the web shows 300 letters),

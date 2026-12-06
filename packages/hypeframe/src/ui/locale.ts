@@ -43,6 +43,7 @@ const id = {
   'engine.replaced': 'Mesin ini sudah tersambung dari jendela atau komputer lain dengan akun yang sama, jadi yang ini berhenti.',
   'engine.running': 'Mesin sudah berjalan di terminal lain.',
   'engine.stopHint': 'Tekan Ctrl+C untuk berhenti.',
+  'engine.colabHint': 'Google Colab: biarkan tab notebook ini tetap terbuka. Mesin berhenti saat tab ditutup atau sesi Colab habis.',
   'engine.stopped': 'Mesin berhenti.',
 
   'render.ready': 'Render siap (Chrome {chrome}{extra}).',
@@ -366,6 +367,7 @@ const en: Record<Key, string> = {
   'engine.replaced': 'This engine is already connected from another window or computer with the same account, so this one stops.',
   'engine.running': 'The engine is already running in another terminal.',
   'engine.stopHint': 'Press Ctrl+C to stop.',
+  'engine.colabHint': 'Google Colab: keep this notebook tab open. The engine stops when the tab closes or the Colab session ends.',
   'engine.stopped': 'Engine stopped.',
 
   'render.ready': 'Render ready (Chrome {chrome}{extra}).',

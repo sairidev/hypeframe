@@ -1,7 +1,7 @@
 // User settings (settings.json). Command-line flags and environment variables win over saved values.
 import fs from 'node:fs';
 import os from 'node:os';
-import { isAndroid } from '../util/which.js';
+import { isAndroid, isColab } from '../util/which.js';
 import { settingsFile } from './paths.js';
 
 export interface Settings {
@@ -54,7 +54,8 @@ export function resolveSettings(flags: { gateway?: string; web?: string; name?: 
   return {
     gateway: clean(flags.gateway || process.env.HYPEFRAME_GATEWAY_URL || s.gateway || DEFAULT_GATEWAY),
     web: clean(flags.web || process.env.HYPEFRAME_WEB_URL || s.web || DEFAULT_WEB),
-    name: (flags.name || s.name || os.hostname()).slice(0, 40),
+    // Colab's host name is a random id that changes every session: name the device after Colab instead
+    name: (flags.name || s.name || (isColab() ? 'Google Colab' : os.hostname())).slice(0, 40),
     gpu: android ? false : (flags.gpu ?? s.gpu ?? false),
   };
 }

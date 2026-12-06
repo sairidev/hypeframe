@@ -8,6 +8,14 @@ export function isAndroid(): boolean {
 }
 
 /**
+ * Google Colab: the runtime sets COLAB_RELEASE_TAG; the HypeFrame notebook also sets HYPEFRAME_COLAB=1. Commands there run
+ * as root in a virtual machine that is reset after each session and stops when its browser tab is closed.
+ */
+export function isColab(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.HYPEFRAME_COLAB === '1' || !!env.COLAB_RELEASE_TAG;
+}
+
+/**
  * A program on PATH, or null. Windows: only .exe (an npm .cmd shim cannot be started without a shell, which HypeFrame
  * never uses); elsewhere: an executable file.
  */

@@ -3,6 +3,22 @@
 All notable changes to the `hypeframe` npm package. Versions follow [semver](https://semver.org); before 1.0 a minor
 version may change commands.
 
+## 0.11.0 — 2026-12-06
+
+### Added
+
+- **Google Colab**: the notebook `colab/HypeFrame.ipynb` installs Google Chrome and hypeframe, starts the engine and
+  shows the Connect link; *simpan_di_drive* keeps the data folder (and so the connection) in Google Drive. On Colab
+  (`COLAB_RELEASE_TAG`, or `HYPEFRAME_COLAB=1` from the notebook) the device is named "Google Colab" instead of the
+  random host name, and the engine reminds you to keep the notebook tab open.
+
+### Fixed
+
+- Linux as root (Google Colab, Docker, a VPS logged in as root): Chrome refused to start ("Running as root without
+  --no-sandbox is not supported"), so renders fell back to the browser. Chrome now starts there with `--no-sandbox`
+  `--disable-dev-shm-usage` for renders, the Chrome check and the speed test. Normal users keep the defaults; render
+  pages stay limited to `127.0.0.1`.
+
 ## 0.10.0 — 2026-12-04
 
 ### Added

@@ -94,6 +94,16 @@ Developer options, "USB debugging" and "Wireless debugging", pair once with the 
 Termux below), and the engine connects by itself afterwards (`pkg install android-tools` is done for you). A Linux
 Chromium in Termux has no way to the phone's GPU, which is why it is no longer used for renders on phones.
 
+**Google Colab** (0.11.0): open
+[the HypeFrame notebook](https://colab.research.google.com/github/sairidev/hypeframe/blob/main/colab/HypeFrame.ipynb),
+run cell 1 (installs Google Chrome and hypeframe) and cell 2 (starts the engine and shows the **Connect** link), then
+keep the tab open. Tick *simpan_di_drive* to keep the device connected across sessions (its data folder goes to
+`MyDrive/HypeFrame/mesin`; that folder holds this device's key, do not share it). On Colab the engine names the
+device "Google Colab" and, like on any Linux machine where it runs as root, starts Chrome with `--no-sandbox` (Chrome
+refuses to run as root otherwise; render pages stay limited to `127.0.0.1`). The free Colab tier has 2 CPUs, stops
+idle sessions and limits long-running remote use, so renders are slower than on most laptops and the session may end;
+a small VPS (the engine only needs outgoing connections) is the steadier choice.
+
 **With Node.js** (20.3 or newer), the npm package works the same:
 
 ```bash
@@ -106,6 +116,7 @@ npm i -g hypeframe     # keep it installed
 | System | Windows 10/11 (x64; ARM64 through emulation), macOS (Apple Silicon or Intel), Linux x64 or arm64 (glibc or musl/Alpine) |
 | Android | Through Termux: the installer adds Node.js and ffmpeg with `pkg`. Videos are made in HypeFrame Web in the phone's browser (phone GPU), or by the engine with the phone's Chrome over Wireless debugging (`hypeframe chrome-hp`). Agents that ship only glibc programs cannot run there. |
 | iPhone / iPad | Cannot run the engine. Use HypeFrame Web with "In this browser" rendering. |
+| Google Colab | With the notebook in `colab/HypeFrame.ipynb` (see above). The session ends when the tab closes. |
 | Chrome | Uses the installed Chrome or Edge. Without one, Chrome for Testing is downloaded once (about 150 MB). |
 | ffmpeg | Comes with the npm package. The standalone program downloads the same build once (about 28 MB) and checks its sha256. |
 | RAM | 8 GB or more for 1080p video. 4 GB is enough for small videos. |

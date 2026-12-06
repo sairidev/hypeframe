@@ -26,7 +26,7 @@ import { log } from '../../ui/log.js';
 import { color } from '../../ui/theme.js';
 import { bytes, seconds, table } from '../../util/format.js';
 import { openOnPhone, openUrl, PAIRING_LINK } from '../../util/open.js';
-import { isAndroid } from '../../util/which.js';
+import { isAndroid, isColab } from '../../util/which.js';
 import { linuxChromiumReady, watchOpenRequests } from '../../agent/linux.js';
 import { ptySupported } from '../../agent/terminal.js';
 import type { Args } from '../args.js';
@@ -222,7 +222,7 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
       const ready = (capabilities.agen ?? []).filter((a) => a.siap).map((a) => a.nama);
       if (ready.length) log.ok(t('engine.agentsReady', { list: ready.join(', ') }));
       else log.detail(t('engine.agentsNone'));
-      log.detail(t('engine.stopHint'));
+      log.detail(isColab() ? t('engine.colabHint') : t('engine.stopHint'));
       if (process.stdin.isTTY) log.detail(t('engine.statusHint'));
     }
     connectedBefore = true;
