@@ -15,6 +15,8 @@ export interface Args {
     version?: boolean;
     /** `agent add --download`: the official download even when the agent is already on this computer */
     download?: boolean;
+    /** `agent add --no-login`: install only; sign in later from HypeFrame Web (Google Colab: no terminal to sign in) */
+    noLogin?: boolean;
   };
 }
 
@@ -35,6 +37,7 @@ const SWITCH = new Map([
   ['--version', 'version'],
   ['-v', 'version'],
   ['--download', 'download'],
+  ['--no-login', 'noLogin'],
 ] as const);
 const ALIAS: Record<string, string> = { keluar: 'logout', masuk: 'login', mulai: 'start', bantuan: 'help' };
 

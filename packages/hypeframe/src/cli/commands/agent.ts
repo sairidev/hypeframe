@@ -105,8 +105,12 @@ export function listAgents() {
   console.log(`\n  ${color.muted(t('agent.webHint'))}\n`);
 }
 
-/** `download`: the official download even when the agent is already on this computer. */
-export async function addAgent(id: string, download = false): Promise<boolean> {
+/**
+ * `download`: the official download even when the agent is already on this computer. `login` false (`--no-login`):
+ * install only, the sign-in happens later from HypeFrame Web (Google Colab and other machines without a terminal to
+ * sign in from: an agent's own login there would wait for a code nobody can type).
+ */
+export async function addAgent(id: string, download = false, login = true): Promise<boolean> {
   const known = isSupported(id) || (await fetchRegistry()).some((a) => a.id === id && a.distribution.local);
   if (!known) return log.error(t('agent.unknown', { id, list: 'codex, antigravity, opencode' })), false;
   log.info(t('agent.installing', { name: agentName(id) }));
@@ -125,6 +129,7 @@ export async function addAgent(id: string, download = false): Promise<boolean> {
   );
   if (a.own) log.ok(t('agent.own', { name: a.name, path: a.launch.cmd }));
   else log.ok(t('agent.installed', { name: a.name, version: a.version }));
+  if (!login) return log.detail(t('agent.loginFromWeb', { name: a.name })), true;
   const ok = await loginOne(id);
   if (!ok && a.own) log.detail(t('agent.ownFailed', { name: a.name, id }));
   return ok;
@@ -168,7 +173,7 @@ export async function agentCommand(args: Args) {
   const id = raw ? resolveAgentId(raw) : raw;
   if (!sub || sub === 'list') return listAgents();
   if (!id) return log.error('hypeframe agent add|login|logout|remove <id>');
-  if (sub === 'add') return void (await addAgent(id, args.flags.download === true));
+  if (sub === 'add') return void (await addAgent(id, args.flags.download === true, args.flags.noLogin !== true));
   if (sub === 'login') {
     if (agentState(id) === 'none') return log.error(t('agent.notInstalledYet', { name: agentName(id) }));
     return void (await loginOne(id));

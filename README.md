@@ -96,8 +96,10 @@ Chromium in Termux has no way to the phone's GPU, which is why it is no longer u
 
 **Google Colab** (0.11.0): open
 [the HypeFrame notebook](https://colab.research.google.com/github/sairidev/hypeframe/blob/main/colab/HypeFrame.ipynb),
-run cell 1 (installs Google Chrome and hypeframe) and cell 2 (starts the engine and shows the **Connect** link), then
-keep the tab open. Tick *simpan_di_drive* to keep the device connected across sessions (its data folder goes to
+run cell 1 (installs Google Chrome and hypeframe), optionally cell 2 (an AI agent: Antigravity or OpenCode sign in later
+from HypeFrame Web, Codex uses `OPENAI_API_KEY` from Colab Secrets) and cell 3 (starts the engine and shows the
+**Connect** link), then keep the tab open. Without a terminal, `hypeframe agent add <id> --no-login` installs an agent
+and leaves the sign-in to the web. Tick *simpan_di_drive* to keep the device connected across sessions (its data folder goes to
 `MyDrive/HypeFrame/mesin`; that folder holds this device's key, do not share it). On Colab the engine names the
 device "Google Colab" and, like on any Linux machine where it runs as root, starts Chrome with `--no-sandbox` (Chrome
 refuses to run as root otherwise; render pages stay limited to `127.0.0.1`). The free Colab tier has 2 CPUs, stops

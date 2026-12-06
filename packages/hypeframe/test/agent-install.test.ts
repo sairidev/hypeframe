@@ -94,6 +94,17 @@ test('registry: local entries are accepted from a local registry', async () => {
   assert.ok(r.some((a) => a.id === 'agen-uji' && a.distribution.local));
 });
 
+test('agent add --no-login installs only (Google Colab: the sign-in happens from the web, nothing waits here)', async () => {
+  const { parseArgs } = await import('../src/cli/args.js');
+  assert.equal(parseArgs(['agent', 'add', 'opencode', '--no-login']).flags.noLogin, true);
+  assert.equal(parseArgs(['agent', 'add', 'opencode']).flags.noLogin, undefined);
+  const { addAgent } = await import('../src/cli/commands/agent.js');
+  // the fake OpenCode is a shell script that is not an ACP agent: a login would fail (false); without it, true
+  assert.equal(await addAgent('opencode', false, false), true);
+  assert.ok(readInstalled().some((a) => a.id === 'opencode'));
+  removeAgent('opencode');
+});
+
 test('binary agent: downloaded, checked, unpacked, launch command recorded', async () => {
   const a = await installAgent('opencode');
   assert.equal(a.version, '2.4.3');

@@ -3,6 +3,16 @@
 All notable changes to the `hypeframe` npm package. Versions follow [semver](https://semver.org); before 1.0 a minor
 version may change commands.
 
+## 0.11.1 — 2026-12-06
+
+### Added
+
+- `hypeframe agent add <id> --no-login` installs an AI agent without signing in; the sign-in happens later from
+  HypeFrame Web (Settings > My devices > Sign in / Use my own API). Google Colab has no terminal to sign in from: there
+  Antigravity's own login waited for a code nobody could type and OpenCode's asked for a choice it could not get.
+- Notebook `colab/HypeFrame.ipynb`: new cell **2. Asisten AI** installs Antigravity, Codex or OpenCode. Codex signs in
+  with an OpenAI API key from Colab Secrets (`OPENAI_API_KEY`), never written in the notebook.
+
 ## 0.11.0 — 2026-12-06
 
 ### Added
