@@ -3,6 +3,7 @@
 // method through authenticate), an API key (env-var method, stored owner-only) only when it offers nothing else.
 // "Ready" = the agent can open a session.
 import { spawn, type ChildProcess } from 'node:child_process';
+import { get as httpGet } from 'node:http';
 import { projectDir } from '../config/paths.js';
 import { writeHelpers } from './linux.js';
 import { t } from '../ui/locale.js';
@@ -141,9 +142,66 @@ export async function loginAgent(id: string, io: LoginIo): Promise<boolean> {
 export interface RemoteLoginState {
   tahap: 'mulai' | 'tautan' | 'kode' | 'cek' | 'selesai' | 'gagal';
   tautan?: string;
-  /** 'kode' = a code from the sign-in page is typed back (Antigravity); 'browser' = the page finishes it by itself */
-  cara?: 'kode' | 'browser';
+  /**
+   * 'kode' = a code from the sign-in page is typed back; 'browser' = the page finishes it by itself; 'alamat' = the
+   * page goes back to the agent at 127.0.0.1 on this device (Antigravity, Codex), which another device's browser
+   * cannot open: the address it shows is pasted on the web and opened here
+   */
+  cara?: 'kode' | 'browser' | 'alamat';
   pesan?: string;
+}
+
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+/** The address the sign-in page sends the browser back to, when the agent waits for it on this device (127.0.0.1). */
+export function loopbackRedirect(link: string): { base: URL; state: string } | null {
+  try {
+    const u = new URL(link);
+    const r = u.searchParams.get('redirect_uri');
+    if (!r) return null;
+    const base = new URL(r);
+    if (base.protocol !== 'http:' || !LOOPBACK.has(base.hostname) || !base.port) return null;
+    return { base, state: u.searchParams.get('state') ?? '' };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The address to open on this device for a pasted "can't be reached" address, or null. Only the agent's own return
+ * address (same host, port and path as in its sign-in link) carrying that sign-in's `state`: nothing else on this
+ * device can be reached this way.
+ */
+export function callbackFor(pasted: string, link: string): string | null {
+  const r = loopbackRedirect(link);
+  let t = pasted.trim();
+  if (!r || !t || t.length > 4000) return null;
+  // (some browsers copy the address without http://)
+  if (!/^https?:\/\//i.test(t)) t = `http://${t}`;
+  let u: URL;
+  try {
+    u = new URL(t);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== 'http:' || u.username || u.password) return null;
+  if (u.hostname !== r.base.hostname || u.port !== r.base.port || u.pathname !== r.base.pathname) return null;
+  if (r.state && u.searchParams.get('state') !== r.state) return null;
+  if (!u.searchParams.has('code') && !u.searchParams.has('error')) return null;
+  u.hash = '';
+  return u.href;
+}
+
+/** Opens a sign-in's return address on this device, where the agent listens for it; resolves with the HTTP status. */
+export function openCallback(url: string, timeoutMs = 20_000): Promise<number> {
+  return new Promise((done, fail) => {
+    const req = httpGet(url, { timeout: timeoutMs }, (res) => {
+      res.resume();
+      res.on('end', () => done(res.statusCode ?? 0));
+    });
+    req.on('timeout', () => req.destroy(new Error('waktu habis')));
+    req.on('error', fail);
+  });
 }
 
 const ANSI = /\x1b\[[0-9;?<>=]*[A-Za-z]|\x1b\][^\x07]*\x07|\r/g;
@@ -176,8 +234,8 @@ class RemoteLogin {
       const init = await proc.start(a, projectDir('_cek'), env);
       method = pick(init.authMethods ?? []);
       if (method && (!method.type || method.type === 'agent') && !isKey(method)) {
-        // the agent's own sign-in in a browser (e.g. ChatGPT for Codex): its link goes to the web
-        this.state = { ...this.state, cara: 'browser' };
+        // the agent's own sign-in in a browser (Antigravity's Google, Codex's ChatGPT): its link goes to the web
+        if (this.state.cara !== 'alamat') this.state = { ...this.state, cara: 'browser' };
         await proc.request('authenticate', { methodId: method.id }, 10 * 60_000);
         await proc.stop();
         return this.finish();
@@ -189,7 +247,7 @@ class RemoteLogin {
     await proc.stop();
     if (method?.type !== 'terminal') return this.fail('Agen ini masuk dengan kunci API, bukan akun. Atur kuncinya di perangkat yang menjalankan mesin.');
     // a terminal login (Antigravity): in a terminal of its own, its output read here, the code typed in for the user
-    this.state = { ...this.state, cara: 'kode' };
+    if (this.state.cara !== 'alamat') this.state = { ...this.state, cara: 'kode' };
     const [cmd, args, childEnv] = agentSpawn(a, { ...env, ...(method.env ?? {}) }, method.args ?? [], { pty: true });
     const child = (this.child = spawn(cmd, args, { env: childEnv, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }));
     const feed = (d: Buffer) => {
@@ -208,14 +266,25 @@ class RemoteLogin {
 
   private link(u: string) {
     if (this.ended || this.state.tautan) return;
+    // the page comes back to the agent at 127.0.0.1 here: a browser on another device (Colab, a server) cannot open
+    // that, so the web asks for the address the page could not open
+    if (loopbackRedirect(u)) return void (this.state = { ...this.state, tautan: u, cara: 'alamat', tahap: 'kode' });
     this.state = { ...this.state, tautan: u, tahap: CODE_PROMPT.test(this.text) && this.state.cara === 'kode' ? 'kode' : 'tautan' };
   }
 
-  sendCode(code: string) {
-    const k = code.trim().slice(0, 2000);
-    if (!k || !this.child || this.state.tahap !== 'kode') throw new Error('Belum ada yang menunggu kode. Mulai masuk lagi.');
+  async sendCode(code: string) {
+    if (!code.trim() || this.state.tahap !== 'kode') throw new Error('Belum ada yang menunggu kode. Mulai masuk lagi.');
+    const back = this.state.tautan ? callbackFor(code, this.state.tautan) : null;
+    if (back) {
+      this.state = { ...this.state, tahap: 'cek' };
+      // the agent then finishes by itself: its authenticate (or login command) ends, see start()
+      await openCallback(back).catch((e) => this.cancel(`Alamat itu tidak bisa dibuka di mesin ini (${e instanceof Error ? e.message : String(e)}). Mulai masuk lagi.`));
+      return;
+    }
+    if (this.state.cara === 'alamat') throw new Error('Tempel alamat lengkap halaman yang tidak bisa dibuka setelah memilih akun (dimulai dengan 127.0.0.1 atau localhost), dari halaman masuk yang terakhir dibuka.');
+    if (!this.child) throw new Error('Belum ada yang menunggu kode. Mulai masuk lagi.');
     // the whole page address is fine too (the agents read the code from it)
-    this.child.stdin?.write(`${k}\r`);
+    this.child.stdin?.write(`${code.trim().slice(0, 2000)}\r`);
     this.state = { ...this.state, tahap: 'cek' };
   }
 
@@ -270,10 +339,10 @@ export function startRemoteLogin(id: string): RemoteLoginState {
   return r.state;
 }
 export const remoteLoginState = (id: string): RemoteLoginState | null => remote.get(id)?.state ?? null;
-export function sendRemoteCode(id: string, code: string): RemoteLoginState {
+export async function sendRemoteCode(id: string, code: string): Promise<RemoteLoginState> {
   const r = remote.get(id);
   if (!r) throw new Error('Belum ada yang menunggu kode. Mulai masuk lagi.');
-  r.sendCode(code);
+  await r.sendCode(code);
   return r.state;
 }
 export function cancelRemoteLogin(id: string) {

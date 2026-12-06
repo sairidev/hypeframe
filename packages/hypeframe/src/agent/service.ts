@@ -431,7 +431,7 @@ export function createAgentService(o: AgentServiceOptions) {
         case 'status':
           return { ...(remoteLoginState(agentId) ?? { tahap: 'tidak-ada' }) };
         case 'kode':
-          return { ...sendRemoteCode(agentId, text(c, 'kode')) };
+          return { ...(await sendRemoteCode(agentId, text(c, 'kode'))) };
         case 'batal':
           return cancelRemoteLogin(agentId), {};
         case 'api-simpan': {

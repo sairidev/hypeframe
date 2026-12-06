@@ -3,6 +3,16 @@
 All notable changes to the `hypeframe` npm package. Versions follow [semver](https://semver.org); before 1.0 a minor
 version may change commands.
 
+## 0.12.1 — 2026-12-06
+
+### Fixed
+
+- **Signing in to Antigravity (and Codex) from HypeFrame Web when the engine runs on another device** (Google Colab, a
+  server). After choosing the account, Google's page went back to the agent at `127.0.0.1:<port>` in the user's own
+  browser, which cannot reach the engine's device ("refused to connect"), so the sign-in never finished. The web now
+  asks for that page's address and the engine opens it on its own device, where the agent waits. Only the agent's own
+  return address (same host, port and path as in its sign-in link) with that sign-in's `state` is accepted.
+
 ## 0.12.0 — 2026-12-06
 
 ### Added
