@@ -17,7 +17,9 @@ const { installAgent, readInstalled, removeAgent, saveAgentEnv, agentEnv } = awa
 const { fetchRegistry, platformKey, SUPPORTED_AGENTS } = await import('../src/agent/registry.js');
 
 const exe = process.platform === 'win32' ? 'opencode.exe' : 'opencode';
-const zip = makeZip([[exe, '#!/bin/sh\necho fake\n'], ['README', 'x']]);
+/** like Google's Antigravity ZIP: the agent and a helper program it starts itself, both marked executable in the ZIP */
+const ELF = Buffer.concat([Buffer.from([0x7f, 0x45, 0x4c, 0x46]), Buffer.alloc(60)]);
+const zip = makeZip([[exe, '#!/bin/sh\necho fake\n', 0o775], ['localharness_external', ELF, 0o575], ['README', 'x', 0o644]]);
 /** Minimal ustar archive (regular files and directories; a PAX long name for one entry), gzipped. */
 function makeTarGz(entries: [string, string | null][]): Buffer {
   const blocks: Buffer[] = [];
@@ -112,6 +114,33 @@ test('binary agent: downloaded, checked, unpacked, launch command recorded', asy
   assert.deepEqual(a.launch.args, ['acp']);
   assert.ok(path.resolve(a.launch.cmd).startsWith(path.join(DIR, 'agen', 'opencode')));
   assert.ok(readInstalled().some((x) => x.id === 'opencode'));
+});
+
+test('a ZIP download keeps its executable flags: helper programs the agent starts itself can run (Antigravity localharness_external, EACCES)', { skip: process.platform === 'win32' }, async () => {
+  const a = await installAgent('opencode');
+  const dir = path.dirname(a.launch.cmd);
+  assert.ok(fs.statSync(path.join(dir, 'localharness_external')).mode & 0o100, 'helper is executable');
+  assert.ok(fs.statSync(a.launch.cmd).mode & 0o100, 'agent is executable');
+  assert.equal(fs.statSync(path.join(dir, 'README')).mode & 0o111, 0, 'a plain file stays plain');
+});
+
+test('an agent unpacked by an older engine gets its helper programs executable again when it starts, inside its own folder only', { skip: process.platform === 'win32' }, async () => {
+  const { agentSpawn } = await import('../src/agent/acp.js');
+  const a = await installAgent('opencode');
+  const dir = path.dirname(a.launch.cmd);
+  const helper = path.join(dir, 'localharness_external');
+  const script = path.join(dir, 'pembantu.sh');
+  const plain = path.join(dir, 'README');
+  fs.writeFileSync(script, '#!/bin/sh\necho x\n');
+  for (const f of [helper, script, plain]) fs.chmodSync(f, 0o644);
+  const outside = path.join(DIR, 'di-luar');
+  fs.writeFileSync(outside, ELF, { mode: 0o644 });
+  agentSpawn(a);
+  agentSpawn({ ...a, launch: { ...a.launch, cmd: path.join(DIR, 'program-lain') } });
+  assert.ok(fs.statSync(helper).mode & 0o100, 'ELF helper repaired');
+  assert.ok(fs.statSync(script).mode & 0o100, '#! script repaired');
+  assert.equal(fs.statSync(plain).mode & 0o111, 0, 'plain file untouched');
+  assert.equal(fs.statSync(outside).mode & 0o111, 0, 'nothing outside the agent folder is touched');
 });
 
 test('a download whose sha256 does not match is refused and leaves nothing', async () => {

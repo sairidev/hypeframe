@@ -15,6 +15,13 @@ import { writeInstalled, type InstalledAgent } from './store.js';
 
 export { agentEnv, readInstalled, removeAgent, saveAgentEnv, type InstalledAgent } from './store.js';
 
+/**
+ * Whether a ZIP entry is marked executable. Only ZIPs made on Unix carry permission bits (upper half of the external
+ * attributes); Google's Antigravity ZIP marks both its programs executable, and its helper fails with EACCES without.
+ */
+const zipExecutable = (en: yauzl.Entry) => en.versionMadeBy >> 8 === 3 && ((en.externalFileAttributes >>> 16) & 0o111) !== 0;
+
+/** Unpack a .zip into `to`; no entry may land outside it. Mode bits keep the executable flag, as in untarGz. */
 function unzip(file: string, to: string) {
   return new Promise<void>((ok, fail) => {
     yauzl.open(file, { lazyEntries: true }, (e, zip) => {
@@ -26,7 +33,7 @@ function unzip(file: string, to: string) {
         fs.mkdirSync(path.dirname(target), { recursive: true });
         zip.openReadStream(en, (e2, s) => {
           if (e2 || !s) return fail(e2 ?? new Error('zip'));
-          const out = fs.createWriteStream(target);
+          const out = fs.createWriteStream(target, { mode: zipExecutable(en) ? 0o755 : 0o644 });
           s.pipe(out);
           out.on('finish', () => zip.readEntry());
           out.on('error', fail);

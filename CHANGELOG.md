@@ -3,6 +3,17 @@
 All notable changes to the `hypeframe` npm package. Versions follow [semver](https://semver.org); before 1.0 a minor
 version may change commands.
 
+## 0.14.1 — 2026-12-07
+
+### Fixed
+
+- **Google Antigravity could sign in but not open a chat** ("[Errno 13] Permission denied: …/localharness_external").
+  Google's ZIP holds two programs, `agy_acp_server.par` and the helper `localharness_external` it starts itself,
+  both marked executable; ZIP downloads were unpacked without that flag, and only the main program got it back.
+  ZIPs made on Unix now keep their executable flags (as `.tar.gz` downloads already did), and an agent unpacked by an
+  earlier engine is repaired when it starts: programs (ELF, Mach-O, `#!` scripts) next to its own program get the flag
+  back, inside the HypeFrame agent folder only. No new download is needed.
+
 ## 0.14.0 — 2026-12-06
 
 ### Removed

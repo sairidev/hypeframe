@@ -5,6 +5,7 @@ import { EventEmitter } from 'node:events';
 import readline from 'node:readline';
 import { VERSION } from '../config/version.js';
 import { onPath } from '../util/which.js';
+import { restoreExecBits } from './execbits.js';
 import { linuxCommand, shQuote } from './linux.js';
 import type { InstalledAgent } from './store.js';
 
@@ -43,6 +44,8 @@ type Pending = { ok: (v: any) => void; fail: (e: Error) => void };
  * env(1) because proot-distro starts commands with a clean environment. `extraArgs` follow the agent's own arguments.
  */
 export function agentSpawn(agent: InstalledAgent, env: Record<string, string> = {}, extraArgs: string[] = [], opts: { pty?: boolean } = {}): [string, string[], Record<string, string | undefined>] {
+  // folders unpacked by engines up to 0.14.0 lost the executable flag of helper programs (execbits.ts)
+  restoreExecBits(agent.launch.cmd);
   const all = [...agent.launch.args, ...extraArgs];
   // `pty`: a terminal for programs that only ask in a terminal (Antigravity's login), with pipes on our side: util-linux
   // `script` (in every Ubuntu/Debian, so always in the Linux mini) gives the program a terminal 400 columns wide, so a

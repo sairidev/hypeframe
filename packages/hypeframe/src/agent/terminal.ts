@@ -26,6 +26,7 @@ import path from 'node:path';
 import { agentDir, dataDir, projectDir } from '../config/paths.js';
 import { downloadVerified } from '../render/ffmpeg.js';
 import { isAndroid, onPath } from '../util/which.js';
+import { restoreExecBits } from './execbits.js';
 import { untarGz } from './install.js';
 import { linuxCommand, shQuote } from './linux.js';
 import type { McpServerStdio } from './session.js';
@@ -164,6 +165,8 @@ export const codexMcpArgs = (mcp: McpServerStdio) => ['-c', `mcp_servers.hypefra
 
 /** The agent's terminal program, with the HypeFrame tools wired in where the agent takes them from outside. */
 export async function tuiSpec(a: InstalledAgent, mcp: McpServerStdio | null, say: (s: string) => void): Promise<TuiSpec> {
+  // the terminal program may be the downloaded one (OpenCode): same repair as agentSpawn (execbits.ts)
+  restoreExecBits(a.launch.cmd);
   const linux = !!a.launch.linux;
   const env: Record<string, string> = { ...a.launch.env, ...agentEnv(a.id), TERM: 'xterm-256color', COLORTERM: 'truecolor' };
   const tools = envOf(mcp);
