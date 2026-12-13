@@ -36,7 +36,7 @@ const time = (ms: number) => new Date(ms).toTimeString().slice(0, 5);
 export function formatItem({ job: j, file }: HistoryItem): string {
   const mark =
     j.status === 'selesai' ? color.ok(icon.ok) : j.status === 'gagal' ? color.error(icon.error) : j.status === 'batal' ? color.muted(icon.dot) : color.info(icon.info);
-  const kind = j.tiket.jenis === 'klip' ? t('render.kindClip') : t('render.kindVideo');
+  const kind = j.tiket.jenis === 'klip' ? t('render.kindClip') : j.tiket.jenis === 'blender' ? t('render.kindBlender') : t('render.kindVideo');
   const took = j.selesaiPada && j.mulaiPada ? ` ${color.muted(icon.dot)} ${seconds(j.selesaiPada - j.mulaiPada)}` : '';
   const detail =
     j.status === 'selesai'

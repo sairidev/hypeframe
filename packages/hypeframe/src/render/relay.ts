@@ -7,6 +7,7 @@
 //   3. sends the finished video back to the gateway in parts, each with its sha256.
 // The device token only ever goes to the gateway's own address.
 import crypto from 'node:crypto';
+import { RESULT_EXT } from './service.js';
 
 export interface RelayJob {
   job: string;
@@ -95,7 +96,8 @@ export async function runRelayJob(j: RelayJob, o: RelayOptions): Promise<RelayRe
     step('sending');
     const r = await local(`/tugas/${j.job}/hasil`);
     if (!r.ok || !r.body) return fail(`The finished video could not be read (${r.status}).`);
-    const type = r.headers.get('content-type') === 'video/webm' ? 'video/webm' : 'video/mp4';
+    const ct = (r.headers.get('content-type') || '').split(';')[0].trim();
+    const type = RESULT_EXT[ct] ? ct : 'video/mp4';
     const size = Math.max(1, o.resultPartMb ?? 32) * 1048576;
     const total = crypto.createHash('sha256');
     let sent = 0;

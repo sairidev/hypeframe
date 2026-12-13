@@ -17,6 +17,9 @@ import { checkChrome, checkConnected, gpuName, prepareChrome, renderHelp } from 
 import { chromeHp } from '../../render/chromeHp.js';
 import { prepareFfmpeg } from '../../render/ffmpeg.js';
 import { createJobRunner, type JobRunner } from '../../render/job.js';
+import fs from 'node:fs';
+import { findBlender, type BlenderInfo } from '../../blender/blender.js';
+import { runBlenderJob } from '../../blender/job.js';
 import { createPage } from '../../render/page.js';
 import { runRelayJob } from '../../render/relay.js';
 import { createRenderService, type JobRecord } from '../../render/service.js';
@@ -89,7 +92,7 @@ export async function pairDevice(s: ReturnType<typeof resolveSettings>, noBrowse
   return account;
 }
 
-const kindLabel = (j: JobRecord) => (j.tiket.jenis === 'klip' ? t('render.kindClip') : t('render.kindVideo'));
+const kindLabel = (j: JobRecord) => (j.tiket.jenis === 'klip' ? t('render.kindClip') : j.tiket.jenis === 'blender' ? t('render.kindBlender') : t('render.kindVideo'));
 
 export async function start(args: Args, { fromMenu = false } = {}): Promise<never> {
   const s = resolveSettings(args.flags);
@@ -145,13 +148,23 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
   const cache = cacheDir();
   const page = createPage({ web: s.web, cacheDir: cache });
   let runner: JobRunner | null = null;
+  // Blender (engine 0.15.0): found once at start (and again after `hypeframe blender pasang` in another terminal)
+  let blenderInfo: BlenderInfo | null = null;
+  let blenderFfmpeg: string | null = null;
   const started = new Map<string, number>();
   const renders = { done: 0, failed: 0 };
   const service = await createRenderService({
     folder: renderDir(),
     key,
     origin: new URL(s.web).origin,
-    renderer: (task, o) => (runner ? runner.renderer(task, o) : Promise.reject(new Error(EngineError.NotReady))),
+    renderer: (task, o) => {
+      // Blender jobs need Blender + ffmpeg, not Chrome (an engine without Chrome can still render with Blender)
+      if (task.kind === 'blender') {
+        if (!blenderInfo || !blenderFfmpeg) return Promise.reject(new Error('Blender belum siap di mesin ini. Jalankan: hypeframe blender pasang'));
+        return runBlenderJob(task, { ...o, blender: blenderInfo.path, ffmpeg: blenderFfmpeg, note: (m) => log.detail(`Blender: ${m}`) });
+      }
+      return runner ? runner.renderer(task, o) : Promise.reject(new Error(EngineError.NotReady));
+    },
     extraRoute: async (req, res, url) => (await agents.route(req, res, url)) || (runner ? runner.route(req, res, url) : page.route(req, res, url)),
     onJob: (event, j) => {
       if (event === 'started') {
@@ -175,7 +188,7 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
   const handler = createHandler({
     status: () => ({ versi: VERSION, os: osName(), kemampuan: capabilities }),
     kunci: () => {
-      if (!capabilities.render) throw new Error(EngineError.NotReady);
+      if (!capabilities.render && !capabilities.blender) throw new Error(EngineError.NotReady);
       return { port: service.port, kunci: key, versi: VERSION };
     },
     ...agents.work,
@@ -347,6 +360,42 @@ export async function start(args: Args, { fromMenu = false } = {}): Promise<neve
   } else void prepareRender();
   // a new render page version on the web is picked up every 6 hours
   setInterval(() => runner && void page.prepare().catch(() => undefined), 6 * 3600_000).unref();
+
+  // Blender (engine 0.15.0): Studio Blender and Studio 3D renders with Cycles. Not on phones (no Blender for Android).
+  async function prepareBlender(quiet = false) {
+    // already found and still there: nothing to start (the full check runs Blender twice)
+    if (quiet && blenderInfo && fs.existsSync(blenderInfo.path)) return;
+    try {
+      const info = await findBlender({ gpu: true });
+      if (!info) {
+        blenderInfo = null;
+        if (capabilities.blenderSaran !== 'hypeframe blender pasang' || capabilities.blender !== null) {
+          capabilities.blender = null;
+          capabilities.blenderSaran = 'hypeframe blender pasang';
+          engineConn.setInfo({ kemampuan: capabilities });
+          engineConn.news('status', { kemampuan: capabilities });
+        }
+        if (!quiet) log.detail(t('blender.none'));
+        return;
+      }
+      blenderFfmpeg = await prepareFfmpeg(cache, () => undefined);
+      const changed = blenderInfo?.path !== info.path || blenderInfo?.version !== info.version || blenderInfo?.gpu !== info.gpu;
+      blenderInfo = info;
+      if (!changed) return;
+      capabilities.blender = { versi: info.version, gpu: info.gpu, ...(info.gpuName ? { gpuNama: info.gpuName } : {}) };
+      delete capabilities.blenderSaran;
+      engineConn.setInfo({ kemampuan: capabilities });
+      engineConn.news('status', { kemampuan: capabilities });
+      log.ok(t('blender.ready', { version: info.version, gpu: info.gpu ? `${info.gpu}${info.gpuName ? ` · ${info.gpuName}` : ''}` : 'CPU' }));
+    } catch (e) {
+      if (!quiet) log.warn(t('blender.failed', { reason: (e as Error).message.slice(0, 160) }));
+    }
+  }
+  if (!isAndroid()) {
+    void prepareBlender();
+    // Blender installed later (`hypeframe blender pasang` in another terminal) shows up within two minutes
+    setInterval(() => void prepareBlender(true), 120_000).unref();
+  }
 
   const stop = () => {
     console.log('');

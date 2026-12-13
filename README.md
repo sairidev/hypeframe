@@ -202,6 +202,8 @@ engine directly. Every menu item is also a command:
 | `hypeframe agent list` | AI agents on this machine and whether they are ready |
 | `hypeframe agent check <id>` | Open a test chat with an agent and say why it cannot (e.g. `antigravity`), in the agent's own words |
 | `hypeframe agent add\|login\|remove <id>` | Install an agent and log in with your own account (`antigravity-acp`, `codex-acp`, `opencode`), log in again, or remove it. An agent you already installed yourself is used as it is; `--download` takes the official download anyway |
+| `hypeframe blender status\|pasang\|hapus` | Blender for Studio Blender: show the Blender found and its GPU, download the official Blender 5.3.1 (sha256-checked), or remove it |
+| `hypeframe blender path <file>` | Use a Blender you installed yourself (empty = automatic search again) |
 
 | Option | Meaning |
 |---|---|
@@ -219,6 +221,7 @@ The 0.1.0 spellings `--nama` and `--tanpa-browser` still work.
 | `HYPEFRAME_GATEWAY_URL`, `HYPEFRAME_WEB_URL` | Same as `--gateway`, `--web` |
 | `HYPEFRAME_DIR` | Data folder (default `~/.hypeframe`) |
 | `HYPEFRAME_CHROME` | A specific Chrome binary instead of the automatic search |
+| `HYPEFRAME_BLENDER` | A specific Blender binary instead of the automatic search |
 | `HYPEFRAME_LANG` | `id` or `en` |
 | `NO_COLOR`, `FORCE_COLOR` | Turn terminal colors off or on |
 
@@ -248,6 +251,17 @@ render server on the Max plan, then the browser).
 **Limits:** one render at a time (others queue), 30 minutes per render, results kept 24 hours. **Transparent clips**
 need a Chrome that can encode VP9 with alpha. Headless Chrome on Windows cannot, so the engine refuses those quickly and
 the web makes them elsewhere; the terminal says so when the engine starts.
+
+### Blender (Studio Blender)
+
+Studio Blender on HypeFrame Web runs Python scripts in real Blender on this machine (computer, server or Google
+Colab; never in the browser). Install it once with `hypeframe blender pasang` (official Blender 5.3.1 build, checked
+against its published sha256; on Linux as root the X/GL libraries it needs are installed with apt-get), or point to
+your own with `hypeframe blender path`. The engine tells the web which Blender it has and the Cycles GPU it can use
+(OptiX, CUDA, HIP, Metal, oneAPI). A job package holds `blender.json` (output, engine, samples, frames, size),
+`skrip.py` and project files; HypeFrame's wrapper applies the settings around the script and returns an MP4 (WebM with
+alpha), a PNG, a `.glb` with animations or the `.blend` file. Script errors come back with Blender's traceback. Blender
+is GPL software run as a separate program; it is not bundled with HypeFrame.
 
 ## AI agents
 

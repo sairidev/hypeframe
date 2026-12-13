@@ -3,6 +3,21 @@
 All notable changes to the `hypeframe` npm package. Versions follow [semver](https://semver.org); before 1.0 a minor
 version may change commands.
 
+## 0.15.0 — 2026-12-13
+
+### Added
+
+- **Blender engine for Studio Blender.** `hypeframe blender pasang` downloads the official Blender 5.3.1 build
+  (checked against its published sha256) into the engine's data folder; `hypeframe blender status|hapus|path <file>`
+  show, remove, or point to an existing Blender. The engine also finds a Blender already installed (PATH,
+  `HYPEFRAME_BLENDER`, Program Files, /Applications) and reports its version and the Cycles GPU it can use
+  (OptiX, CUDA, HIP, Metal, oneAPI) to HypeFrame Web.
+- **Blender jobs** (ticket kind `blender`): a package with `blender.json` + `skrip.py` + project files runs headless
+  Blender with HypeFrame's wrapper (size, fps, frames, engine, samples, GPU, transparency), then returns an MP4 (WebM with
+  alpha), a PNG, a `.glb` with animations, or the `.blend` file. Real per-frame progress; script errors come back with
+  Blender's traceback. Works locally and through the gateway for other devices and Google Colab.
+- Linux servers and Colab: missing X/GL libraries Blender needs are installed with apt-get when running as root.
+
 ## 0.14.1 — 2026-12-07
 
 ### Fixed

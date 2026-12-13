@@ -12,6 +12,7 @@ import { prepareLinuxChromium } from './agent/linux.js';
 import { isAndroid } from './util/which.js';
 import { config } from './cli/commands/config.js';
 import { chromeHpGuide } from './cli/commands/renderHp.js';
+import { blenderCommand } from './cli/commands/blender.js';
 import { doctor } from './cli/commands/doctor.js';
 import { history } from './cli/commands/history.js';
 import { clean, openWeb, report, update } from './cli/commands/maintenance.js';
@@ -36,6 +37,7 @@ function help() {
     ['agent list|add|login|logout|remove', t('help.agent')],
     ['chrome-hp', t('help.chromeHp')],
     ['chromium', t('help.chromium')],
+    ['blender status|pasang|hapus|path', t('help.blender')],
     ['history', t('help.history')],
     ['autostart on|off', t('help.autostart')],
     ['config', t('help.config')],
@@ -87,6 +89,7 @@ const COMMANDS: Record<string, (a: Args) => unknown> = {
   'chrome-hp': async () => {
     if (!(await chromeHpGuide()) && isAndroid()) process.exitCode = 1;
   },
+  blender: (a) => blenderCommand(a),
   'mcp-bridge': () => runMcpBridge(),
   history: () => history(),
   autostart: (a) => autostart(a.rest[0]),

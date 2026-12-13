@@ -70,6 +70,10 @@ export interface Capabilities {
   /** engine 0.9.3: this engine can run an agent's full terminal (a pseudo terminal is available) */
   terminal?: boolean;
   agen?: AgentReady[];
+  /** engine 0.15.0: Blender on this device (Studio Blender, Studio 3D render with Cycles); gpu = Cycles backend or null */
+  blender?: { versi: string; gpu: string | null; gpuNama?: string } | null;
+  /** engine 0.15.0: why Blender is not available and the command that helps ('hypeframe blender pasang') */
+  blenderSaran?: string;
 }
 
 /** Engine -> one web tab (ke = the tab key from Command.dari): run a HypeFrame tool there. nama '_berkas' (0.5.0+) is
@@ -143,7 +147,8 @@ export interface TicketBody {
   maksMb: number;
   buat: number;
   exp: number;
-  jenis: 'video' | 'klip';
+  /** blender (engine 0.15.0): package blender.json + skrip.py + aset/<id>, run by Blender (see blender/job.ts) */
+  jenis: 'video' | 'klip' | 'blender';
 }
 
 export const JOB_ID = /^r_[a-f0-9]{16}$/;

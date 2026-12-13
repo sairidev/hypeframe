@@ -177,6 +177,8 @@ menyala. Setiap pilihan menu juga ada sebagai perintah:
 | `hypeframe agent list` | Agen AI di komputer ini dan apakah sudah siap |
 | `hypeframe agent check <id>` | Coba buka obrolan dengan agen dan tunjukkan alasannya kalau gagal (mis. `antigravity`), dengan kata-kata agennya sendiri |
 | `hypeframe agent add\|login\|remove <id>` | Pasang agen lalu masuk dengan akunmu sendiri (`antigravity-acp`, `codex-acp`, `opencode`), masuk akun lagi, atau lepas. Agen yang sudah kamu pasang sendiri dipakai apa adanya; `--download` tetap mengambil unduhan resmi |
+| `hypeframe blender status\|pasang\|hapus` | Blender untuk Studio Blender: lihat Blender yang ditemukan dan GPU-nya, unduh Blender 5.3.1 resmi (dicek sha256), atau hapus |
+| `hypeframe blender path <berkas>` | Pakai Blender yang kamu pasang sendiri (kosong = cari otomatis lagi) |
 
 | Pilihan | Arti |
 |---|---|
@@ -194,6 +196,7 @@ Ejaan 0.1.0 `--nama` dan `--tanpa-browser` tetap berlaku.
 | `HYPEFRAME_GATEWAY_URL`, `HYPEFRAME_WEB_URL` | Sama dengan `--gateway`, `--web` |
 | `HYPEFRAME_DIR` | Folder data (bawaan `~/.hypeframe`) |
 | `HYPEFRAME_CHROME` | Chrome tertentu, menggantikan pencarian otomatis |
+| `HYPEFRAME_BLENDER` | Blender tertentu, menggantikan pencarian otomatis |
 | `HYPEFRAME_LANG` | `id` atau `en` |
 | `NO_COLOR`, `FORCE_COLOR` | Matikan atau paksa warna terminal |
 
@@ -223,6 +226,17 @@ untuk paket Max, lalu browser).
 **Batasan:** satu render dalam satu waktu (yang lain antre), paling lama 30 menit per render, hasil disimpan 24 jam.
 **Klip transparan** butuh Chrome yang bisa membuat VP9 dengan alpha. Chrome tanpa layar di Windows tidak bisa, jadi
 mesin menolaknya dengan cepat dan web membuatnya di tempat lain; terminal memberi tahu hal ini saat mesin menyala.
+
+### Blender (Studio Blender)
+
+Studio Blender di HypeFrame Web menjalankan skrip Python di Blender sungguhan di mesin ini (komputer, server, atau Google
+Colab; tidak pernah di browser). Pasang sekali dengan `hypeframe blender pasang` (build resmi Blender 5.3.1, dicek dengan
+sha256 terbitannya; di Linux sebagai root pustaka X/GL yang dibutuhkan dipasang dengan apt-get), atau tunjuk Blender
+sendiri dengan `hypeframe blender path`. Mesin memberi tahu web Blender yang ada dan GPU Cycles yang bisa dipakai (OptiX,
+CUDA, HIP, Metal, oneAPI). Paket tugas berisi `blender.json` (hasil, mesin render, sampel, bingkai, ukuran), `skrip.py`, dan
+berkas project; pembungkus HypeFrame menerapkan setelan di sekitar skrip lalu mengembalikan MP4 (WebM dengan alfa), PNG,
+`.glb` beranimasi, atau berkas `.blend`. Galat skrip kembali dengan traceback Blender. Blender adalah perangkat lunak GPL
+yang dijalankan sebagai program terpisah; tidak dibundel dengan HypeFrame.
 
 ## Agen AI
 

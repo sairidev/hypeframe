@@ -23,6 +23,8 @@ import { EngineError, JOB_ID, type TicketBody } from '../../../protocol/src/inde
 import type { Route } from './page.js';
 
 const ACTIVE = new Set(['unggah', 'antre', 'jalan']);
+/** Result types a job can produce (video/klip: mp4/webm; blender also png/glb/blend) -> file extension */
+export const RESULT_EXT: Record<string, string> = { 'video/mp4': 'mp4', 'video/webm': 'webm', 'image/png': 'png', 'model/gltf-binary': 'glb', 'application/x-blender': 'blend' };
 const safeEqual = (a: string, b: string) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const BAD_ENTRY = /relative path|absolute path|invalid characters/i;
 
@@ -51,7 +53,7 @@ export interface JobRecord {
 /** What a renderer gets. */
 export interface RenderTask {
   job: string;
-  kind: 'video' | 'klip';
+  kind: 'video' | 'klip' | 'blender';
   dir: string;
   packageDir: string;
   transparent: boolean;
@@ -181,7 +183,7 @@ export async function createRenderService(o: RenderServiceOptions): Promise<Rend
       return null;
     }
     if (!JOB_ID.test(j.job || '') || !(Number(j.exp) > Date.now())) return null;
-    if (j.jenis !== 'video' && j.jenis !== 'klip') return null;
+    if (j.jenis !== 'video' && j.jenis !== 'klip' && j.jenis !== 'blender') return null;
     return j;
   }
 
@@ -204,21 +206,27 @@ export async function createRenderService(o: RenderServiceOptions): Promise<Rend
     kwitansi: null,
   });
   async function clearFiles(t: JobRecord, all = false) {
-    for (const n of all ? ['.'] : ['paket', 'paket.zip', 'profil', 'mentah.mp4', 'mentah.webm']) await fsp.rm(path.join(dir(t.job), n), { recursive: true, force: true }).catch(() => undefined);
+    for (const n of all ? ['.'] : ['paket', 'paket.zip', 'profil', 'mentah.mp4', 'mentah.webm', 'blender']) await fsp.rm(path.join(dir(t.job), n), { recursive: true, force: true }).catch(() => undefined);
     if (!all) for (const f of await fsp.readdir(dir(t.job)).catch(() => [] as string[])) if (/^p\d+$/.test(f)) await fsp.rm(path.join(dir(t.job), f), { force: true });
   }
 
-  /** Package: klip.json ({klip}) or proyek.json ({proyek, setelan}) + aset/<id>; must match the ticket. */
+  /** Package: klip.json ({klip}) or proyek.json ({proyek, setelan}) + aset/<id>; Blender: blender.json + skrip.py +
+   *  aset/<id>. Must match the ticket. */
   async function openPackage(t: JobRecord) {
     const d = dir(t.job);
-    const main = t.tiket.jenis === 'klip' ? 'klip.json' : 'proyek.json';
+    const blender = t.tiket.jenis === 'blender';
+    const main = t.tiket.jenis === 'klip' ? 'klip.json' : blender ? 'blender.json' : 'proyek.json';
+    const extra = blender ? ['skrip.py'] : [];
     const entries = await listZip(path.join(d, 'paket.zip'));
     const names = entries.map((x) => x.name).filter((n) => !n.endsWith('/'));
-    if (names.some((n) => n.startsWith('/') || n.includes('..') || n.includes('\\') || (n !== main && !/^aset\/[\w-]+$/.test(n)))) throw new Error(EngineError.BadPackage);
+    if (names.some((n) => n.startsWith('/') || n.includes('..') || n.includes('\\') || (n !== main && !extra.includes(n) && !/^aset\/[\w-]+$/.test(n)))) throw new Error(EngineError.BadPackage);
     if (!names.includes(main)) throw new Error(`Paket tidak berisi ${main}.`);
+    if (blender && !names.includes('skrip.py')) throw new Error('Paket tidak berisi skrip.py.');
     if (entries.reduce((a, x) => a + x.size, 0) > maxUnzippedMb * 1048576) throw new Error('Isi paket terlalu besar.');
     await extractZip(path.join(d, 'paket.zip'), path.join(d, 'paket'));
     await fsp.rm(path.join(d, 'paket.zip'), { force: true });
+    // Blender: blender.json is checked against the ticket by blender/job.ts readConfig when the job runs
+    if (blender) return;
     const j = JSON.parse(await fsp.readFile(path.join(d, 'paket', main), 'utf8'));
     const has = (id: string) => /^[\w-]+$/.test(id) && fs.existsSync(path.join(d, 'paket', 'aset', id));
     if (main === 'klip.json') {
@@ -411,8 +419,8 @@ export async function createRenderService(o: RenderServiceOptions): Promise<Rend
       if (m[2] === '/hasil' && (req.method === 'GET' || req.method === 'HEAD')) {
         const f = t.hasilBerkas ? path.join(dir(job), t.hasilBerkas) : '';
         if (t.status !== 'selesai' || !f || !fs.existsSync(f)) return json(req, res, 409, { galat: 'Video belum jadi.' });
-        const webm = t.hasilJenis === 'video/webm';
-        return sendFile(req, res, f, webm ? 'video/webm' : 'video/mp4', `hypeframe-${job}.${webm ? 'webm' : 'mp4'}`);
+        const type = RESULT_EXT[t.hasilJenis || ''] ? (t.hasilJenis as string) : 'video/mp4';
+        return sendFile(req, res, f, type, `hypeframe-${job}.${RESULT_EXT[type]}`);
       }
       if (!m[2] && req.method === 'GET') return json(req, res, 200, summary(t));
       if (!m[2] && req.method === 'DELETE') {

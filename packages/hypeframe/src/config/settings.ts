@@ -19,6 +19,8 @@ export interface Settings {
   renderHp?: 'browser' | 'chrome';
   /** the Wireless debugging port that worked last (it changes when Wireless debugging is turned on again) */
   chromeHpPort?: number;
+  /** a Blender installed elsewhere (`hypeframe blender path <blender>`) */
+  blenderPath?: string;
 }
 
 /** Phones: where videos are made (see Settings.renderHp). Elsewhere null: the engine starts its own Chrome. */
