@@ -47,14 +47,15 @@ function ticket(extra: Record<string, unknown> = {}) {
   const b = Buffer.from(JSON.stringify({ job: `r_${crypto.randomBytes(8).toString('hex')}`, akun: 'lokal', detik: 2, w: 1280, h: 720, fps: 24, menit: 0, maksMb: 50, buat: now, exp: now + 3600_000, jenis: 'blender', ...extra })).toString('base64url');
   return `v1.${b}.${crypto.createHmac('sha256', KEY).update(`tiket.${b}`).digest('base64url')}`;
 }
-const seen: RenderTask[] = [];
+const seen: (RenderTask & { isi: string[] })[] = [];
 const service = await createRenderService({
   folder: FOLDER,
   key: KEY,
   origin: 'https://hf.contoh.id',
   partMb: 1,
   renderer: async (t) => {
-    seen.push(t);
+    // the package is cleaned when the job ends: look at it while the job runs
+    seen.push({ ...t, isi: [fs.existsSync(path.join(t.packageDir, 'skrip.py')) ? 'skrip.py' : '', fs.existsSync(path.join(t.packageDir, 'aset', 'a_1')) ? 'aset/a_1' : ''] });
     // like runBlenderJob: the result ends up in the job folder; the "blender" work folder is cleaned later
     fs.mkdirSync(path.join(t.dir, 'blender', 'keluar'), { recursive: true });
     const file = path.join(t.dir, 'hasil.png');
@@ -89,8 +90,7 @@ test('service: blender package runs and the PNG comes back as image/png', async 
   assert.equal(s.status, 'selesai', s.galat);
   const t = seen.at(-1)!;
   assert.equal(t.kind, 'blender');
-  assert.ok(fs.existsSync(path.join(t.packageDir, 'skrip.py')));
-  assert.ok(fs.existsSync(path.join(t.packageDir, 'aset', 'a_1')));
+  assert.deepEqual(t.isi, ['skrip.py', 'aset/a_1']);
   const r = await call(tk, `/tugas/${jobOf(tk)}/hasil`);
   assert.equal(r.status, 200);
   assert.equal(r.headers.get('content-type'), 'image/png');
